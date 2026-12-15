@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { rescaleItem } from '../ai/analyzeFood';
+import { localParts, mealTime } from '../domain/time';
 import { FoodItem, sumMacros } from '../domain/types';
 import { analyze, getRepos } from '../state/services';
 import { Button } from '../ui/components';
@@ -24,6 +25,9 @@ export default function CaptureScreen() {
   const [range, setRange] = useState<{ low: number; high: number } | null>(null);
   const [error, setError] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [eatenTime, setEatenTime] = useState(() => localParts(new Date().toISOString()).hhmm);
+  const [yesterday, setYesterday] = useState(false);
+  const [timeError, setTimeError] = useState('');
   const [manual, setManual] = useState({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
 
   const web = Platform.OS === 'web';
@@ -98,13 +102,25 @@ export default function CaptureScreen() {
     setPhase('review');
   };
 
+  const setNow = () => {
+    setEatenTime(localParts(new Date().toISOString()).hhmm);
+    setYesterday(false);
+    setTimeError('');
+  };
+
   const save = async () => {
     if (saving) return;
+    const when = mealTime(new Date().toISOString(), eatenTime, yesterday);
+    if ('error' in when) {
+      setTimeError(when.error === 'future' ? 'Kellonaika on tulevaisuudessa. Jos söit eilen, valitse se yltä.' : 'Kirjoita aika muodossa 12:30.');
+      return;
+    }
+    setTimeError('');
     setSaving(true);
     try {
       const { meals } = await getRepos();
       await meals.addMeal({
-        eatenAt: new Date().toISOString(),
+        eatenAt: when.iso,
         items,
         total: { ...total, kcalLow: Math.min(low, total.kcal), kcalHigh: Math.max(high, total.kcal) },
         photoUri: photo,
@@ -195,6 +211,37 @@ export default function CaptureScreen() {
             ))}
           </View>
           <Button secondary title="Lisää" onPress={addManual} disabled={!manual.name || !manual.kcal} />
+        </View>
+      )}
+
+      {items.length > 0 && (
+        <View style={ui.card}>
+          <Text style={ui.h2}>Milloin söit?</Text>
+          <View style={ui.row}>
+            <View style={{ flex: 1 }}>
+              <Button secondary={yesterday} title="Tänään" onPress={() => setYesterday(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button secondary={!yesterday} title="Eilen" onPress={() => setYesterday(true)} />
+            </View>
+          </View>
+          <View style={ui.row}>
+            <Text style={ui.text}>klo</Text>
+            <TextInput
+              style={[ui.input, { flex: 1, minWidth: 0 }]}
+              value={eatenTime}
+              onChangeText={(v) => {
+                setEatenTime(v);
+                setTimeError('');
+              }}
+              placeholder="12:30"
+              placeholderTextColor={colors.muted}
+              keyboardType="numbers-and-punctuation"
+              accessibilityLabel="Syöntiaika"
+            />
+            <Button secondary title="Nyt" onPress={setNow} />
+          </View>
+          {timeError !== '' && <Text style={[ui.muted, { color: colors.warn }]}>{timeError}</Text>}
         </View>
       )}
 

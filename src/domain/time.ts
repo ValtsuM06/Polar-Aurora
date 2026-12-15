@@ -61,3 +61,18 @@ export function previousLocalDate(localDate: string): string {
   const [y, m, d] = localDate.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
+
+/**
+ * When a meal was eaten, from what the user typed: "12:30", "12.30", "1230" or "12".
+ * `yesterday` picks the previous local day. A time later than now is refused.
+ */
+export function mealTime(nowIso: string, typed: string, yesterday: boolean, tz: string = DEFAULT_TZ): { iso: string } | { error: 'format' | 'future' } {
+  const m = typed.trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/);
+  if (!m) return { error: 'format' };
+  const h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (h > 23 || min > 59) return { error: 'format' };
+  const today = toLocalDate(nowIso, tz);
+  const iso = localTimeToIso(yesterday ? previousLocalDate(today) : today, h * 60 + min, tz);
+  return Date.parse(iso) > Date.parse(nowIso) + 60_000 ? { error: 'future' } : { iso };
+}

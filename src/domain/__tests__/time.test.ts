@@ -23,3 +23,20 @@ describe('localTimeToIso', () => {
     expect(previousLocalDate('2026-03-01')).toBe('2026-02-28');
   });
 });
+
+describe('mealTime', () => {
+  const { mealTime } = require('../time') as typeof import('../time');
+  const now = '2026-12-15T19:00:00Z'; // 21:00 in Helsinki
+  it('reads the typed time as Helsinki time today', () => {
+    expect(mealTime(now, '12:30', false)).toEqual({ iso: '2026-12-15T10:30:00.000Z' });
+    expect(mealTime(now, '12.30', false)).toEqual({ iso: '2026-12-15T10:30:00.000Z' });
+    expect(mealTime(now, '1230', false)).toEqual({ iso: '2026-12-15T10:30:00.000Z' });
+    expect(mealTime(now, '7', false)).toEqual({ iso: '2026-12-15T05:00:00.000Z' });
+  });
+  it('picks yesterday and refuses bad or future times', () => {
+    expect(mealTime(now, '23:15', true)).toEqual({ iso: '2026-12-14T21:15:00.000Z' });
+    expect(mealTime(now, '23:15', false)).toEqual({ error: 'future' });
+    expect(mealTime(now, '25:00', false)).toEqual({ error: 'format' });
+    expect(mealTime(now, 'kahvi', false)).toEqual({ error: 'format' });
+  });
+});
