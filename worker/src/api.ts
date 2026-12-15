@@ -17,7 +17,7 @@ import { duePushes, sendPush } from './push';
 import { recoveryPush } from './recovery';
 import { deviceForPolarUser, getDevice, getOrCreateDevice, isDeviceId, Profile, putDevice, ScheduledPush } from './store';
 import type { PushSubscription } from '@block65/webcrypto-web-push';
-import { DEFAULT_KEYWORDS, isCalendarUrl, PlannedWorkout, plannedWorkouts } from './calendar';
+import { CalendarFilter, DEFAULT_KEYWORDS, isCalendarUrl, isWorkout, PlannedWorkout, plannedWorkouts, titleKey } from './calendar';
 import { Device } from './store';
 import {
   authorizeUrl,
@@ -65,12 +65,27 @@ async function googleToken(env: Env, d: Device): Promise<string> {
 }
 
 /** Workouts in [from, to) from Google (signed in) or the secret iCal address (cached 10 min at the edge). */
+const EVERYTHING: CalendarFilter = { allEvents: true, keywords: [] };
+const MAX_CHOICES = 300;
+
+export type CalendarEvent = PlannedWorkout & { workout: boolean };
+
+/** Every timed event in [from, to), each marked workout or not by the user's picks and rules. */
+export async function loadEvents(env: Env, d: Device, from: number, to: number): Promise<CalendarEvent[]> {
+  let all: PlannedWorkout[];
+  if (d.google) all = await googleWorkouts(await googleToken(env, d), { ...d.google, ...EVERYTHING }, from, to);
+  else if (d.calendar) {
+    const res = await fetch(d.calendar.url, { cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
+    if (!res.ok) throw new Error(`calendar ${res.status}`);
+    all = plannedWorkouts(await res.text(), from, to, EVERYTHING, TZ);
+  } else return [];
+  const rules: CalendarFilter = { ...(d.google ?? d.calendar!), choices: d.calendarChoices };
+  return all.map((e) => ({ ...e, workout: isWorkout(e.title, rules) }));
+}
+
+/** Workouts only: these drive suggestions and notifications; hidden events never notify. */
 export async function loadPlanned(env: Env, d: Device, from: number, to: number): Promise<PlannedWorkout[]> {
-  if (d.google) return googleWorkouts(await googleToken(env, d), d.google, from, to);
-  if (!d.calendar) return [];
-  const res = await fetch(d.calendar.url, { cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
-  if (!res.ok) throw new Error(`calendar ${res.status}`);
-  return plannedWorkouts(await res.text(), from, to, d.calendar, TZ);
+  return (await loadEvents(env, d, from, to)).filter((e) => e.workout).map(({ workout: _w, ...w }) => w);
 }
 
 /** Midnight-to-midnight of a Helsinki date, in UTC ms. */
@@ -240,6 +255,34 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
       return json(200, await calendarStatus(env, d));
     }
     if (req.method === 'GET') return json(200, await calendarStatus(env, d));
+  }
+
+  if (path === '/api/calendar/events' || path === '/api/calendar/choice') {
+    const id = deviceId(req);
+    if (!isDeviceId(id)) return json(400, { error: 'bad_device' });
+    const d = await getDevice(env.STORE, id);
+    if (!d) return json(404, { error: 'no_device' });
+    if (req.method === 'GET' && path === '/api/calendar/events') {
+      const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') ?? 7) || 7));
+      const now = Date.now();
+      try {
+        return json(200, { connected: !!(d.google || d.calendar), events: await loadEvents(env, d, now - 60 * 60_000, now + days * DAY_MS) });
+      } catch (e) {
+        console.error('calendar events', e);
+        return json(502, { error: e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable' });
+      }
+    }
+    if (req.method === 'POST' && path === '/api/calendar/choice') {
+      const body = (await req.json().catch(() => ({}))) as { title?: unknown; workout?: unknown };
+      if (typeof body.title !== 'string' || !body.title.trim() || typeof body.workout !== 'boolean') return json(400, { error: 'bad_request' });
+      const choices = { ...(d.calendarChoices ?? {}) };
+      delete choices[titleKey(body.title)];
+      choices[titleKey(body.title).slice(0, 80)] = body.workout;
+      // Keep the newest picks if someone toggles hundreds of titles.
+      d.calendarChoices = Object.fromEntries(Object.entries(choices).slice(-MAX_CHOICES));
+      await putDevice(env.STORE, d);
+      return json(200, { ok: true });
+    }
   }
 
   if (req.method === 'GET' && path === '/google/login') {

@@ -6,7 +6,15 @@
  */
 
 export type PlannedWorkout = { start: string; end: string; title: string };
-export type CalendarFilter = { allEvents: boolean; keywords: string[] };
+export type CalendarFilter = {
+  allEvents: boolean;
+  keywords: string[];
+  /** the user's own picks by event title: true = workout, false = hidden; wins over the rules above */
+  choices?: Record<string, boolean>;
+};
+
+/** Events with the same title (e.g. a weekly "Sali") share one choice. */
+export const titleKey = (title: string) => title.trim().toLowerCase().replace(/\s+/g, ' ');
 
 export const DEFAULT_KEYWORDS = ['treeni', 'harjoitus', 'juoksu', 'lenkki', 'sali', 'kuntosali', 'pyöräily', 'uinti', 'hiihto', 'intervalli', 'peli', 'ottelu', 'kisa', 'workout', 'training', 'run', 'gym'];
 
@@ -129,6 +137,8 @@ export function occurrences(ev: VEvent, from: number, to: number, defaultTz: str
 }
 
 export function isWorkout(title: string, f: CalendarFilter): boolean {
+  const choice = f.choices?.[titleKey(title)];
+  if (choice !== undefined) return choice;
   if (f.allEvents) return true;
   const t = title.toLowerCase();
   return f.keywords.some((k) => k.trim() && t.includes(k.trim().toLowerCase()));

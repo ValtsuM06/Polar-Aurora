@@ -23,6 +23,7 @@ export default function RootLayout() {
         <Stack.Screen name="capture" options={{ title: 'Kuvaa ruoka', presentation: 'modal' }} />
         <Stack.Screen name="history" options={{ title: 'Historia' }} />
         <Stack.Screen name="settings" options={{ title: 'Asetukset' }} />
+        <Stack.Screen name="calendar" options={{ title: 'Kalenteri' }} />
       </Stack>
     </>
   );

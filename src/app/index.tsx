@@ -143,6 +143,7 @@ export default function TodayScreen() {
       </View>
 
       <Button title="📷 Kuvaa ruoka" onPress={() => router.push('/capture')} />
+      {Platform.OS === 'web' && <Button secondary title="📅 Kalenteri – valitse treenit" onPress={() => router.push('/calendar')} />}
       <View style={ui.row}>
         <View style={{ flex: 1 }}>
           <Link href="/history" asChild>

@@ -83,3 +83,18 @@ export async function removeCalendar(): Promise<void> {
   await api('/api/calendar', { method: 'DELETE' });
   cache.clear();
 }
+
+export type CalendarEvent = PlannedWorkout & { workout: boolean };
+
+export async function getCalendarEvents(days = 7): Promise<{ connected: boolean; events: CalendarEvent[] } | { error: string }> {
+  const res = await api(`/api/calendar/events?days=${days}`);
+  const body = (await res.json().catch(() => ({ error: 'server' }))) as { connected: boolean; events: CalendarEvent[] } | { error: string };
+  return res.ok ? body : { error: 'error' in body ? body.error : 'server' };
+}
+
+/** Marks every event with this title as a workout (true) or hidden (false). */
+export async function setCalendarChoice(title: string, workout: boolean): Promise<boolean> {
+  const res = await api('/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title, workout }) });
+  cache.clear();
+  return res.ok;
+}

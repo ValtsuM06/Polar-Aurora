@@ -13,6 +13,8 @@ export type Device = {
   calendar?: { url: string; allEvents: boolean; keywords: string[] };
   /** Google sign-in (read-only calendar); takes precedence over `calendar` */
   google?: GoogleLink;
+  /** workout/hidden picks by event title (see calendar.titleKey) */
+  calendarChoices?: Record<string, boolean>;
   schedule: ScheduledPush[];
   /** keys already delivered, newest last (capped) */
   sent: string[];

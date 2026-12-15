@@ -114,3 +114,40 @@ describe('eventsToWorkouts', () => {
     expect(w).toEqual([{ start: '2026-12-15T15:00:00.000Z', end: '2026-12-15T16:00:00.000Z', title: 'Juoksu' }]);
   });
 });
+
+describe('calendar view choices', () => {
+  const soon = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+  const setup = async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [], google: { refreshToken: 'rt', calendarId: 'primary', allEvents: false, keywords: ['sali'] } });
+    await env.STORE.put(`gtok:${ID}`, 'at');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [
+      { summary: 'Sali', start: { dateTime: soon(2) } },
+      { summary: 'Palaveri', start: { dateTime: soon(3) } },
+      { summary: 'sali ', start: { dateTime: soon(26) } },
+    ] })));
+    return env;
+  };
+  const events = async (env: Env) => ((await (await call(env, '/api/calendar/events?days=7')).json()) as { events: { title: string; workout: boolean }[] }).events;
+
+  it('lists every event with the workout flag from the rules', async () => {
+    const env = await setup();
+    expect((await events(env)).map((e) => [e.title, e.workout])).toEqual([['Sali', true], ['Palaveri', false], ['sali', true]]);
+  });
+
+  it('a pick applies to every event with the same title and hides it from planned workouts', async () => {
+    const env = await setup();
+    await call(env, '/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title: 'SALI', workout: false }) });
+    await call(env, '/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title: 'Palaveri', workout: true }) });
+    expect((await events(env)).map((e) => e.workout)).toEqual([false, true, false]);
+    const { loadPlanned } = await import('../src/api');
+    const d = (await getDevice(env.STORE, ID))!;
+    expect((await loadPlanned(env, d, Date.now(), Date.now() + 7 * 86_400_000)).map((w) => w.title)).toEqual(['Palaveri']);
+  });
+
+  it('rejects a malformed pick', async () => {
+    const env = await setup();
+    expect((await call(env, '/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title: '', workout: true }) })).status).toBe(400);
+    expect((await call(env, '/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title: 'x', workout: 'yes' }) })).status).toBe(400);
+  });
+});
