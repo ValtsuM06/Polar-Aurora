@@ -16,7 +16,16 @@ export type CalendarFilter = {
 /** Events with the same title (e.g. a weekly "Sali") share one choice. */
 export const titleKey = (title: string) => title.trim().toLowerCase().replace(/\s+/g, ' ');
 
-export const DEFAULT_KEYWORDS = ['treeni', 'harjoitus', 'juoksu', 'lenkki', 'sali', 'kuntosali', 'pyöräily', 'uinti', 'hiihto', 'intervalli', 'peli', 'ottelu', 'kisa', 'workout', 'training', 'run', 'gym'];
+const PREVIOUS_DEFAULTS = ['treeni', 'harjoitus', 'juoksu', 'lenkki', 'sali', 'kuntosali', 'pyöräily', 'uinti', 'hiihto', 'intervalli', 'peli', 'ottelu', 'kisa', 'workout', 'training', 'run', 'gym'];
+const ADDED_KEYWORDS = ['laji', 'aamulaji', 'puntti'];
+export const DEFAULT_KEYWORDS = [...PREVIOUS_DEFAULTS.slice(0, 6), ...ADDED_KEYWORDS, ...PREVIOUS_DEFAULTS.slice(6)];
+
+/** Lists saved with the earlier defaults get the new default words too; a list the user trimmed stays as it is. */
+export function upgradeKeywords(k: string[]): string[] {
+  if (!PREVIOUS_DEFAULTS.every((w) => k.includes(w)) || ADDED_KEYWORDS.some((w) => k.includes(w))) return k;
+  const i = k.indexOf('kuntosali') + 1;
+  return [...k.slice(0, i), ...ADDED_KEYWORDS, ...k.slice(i)];
+}
 
 const GOOGLE_ICAL = /^https:\/\/calendar\.google\.com\/calendar\/ical\/[^/]+\/[^/]+\/basic\.ics$/;
 export const isCalendarUrl = (u: string) => GOOGLE_ICAL.test(u);
@@ -141,7 +150,7 @@ export function isWorkout(title: string, f: CalendarFilter): boolean {
   if (choice !== undefined) return choice;
   if (f.allEvents) return true;
   const t = title.toLowerCase();
-  return f.keywords.some((k) => k.trim() && t.includes(k.trim().toLowerCase()));
+  return upgradeKeywords(f.keywords).some((k) => k.trim() && t.includes(k.trim().toLowerCase()));
 }
 
 /** Planned workouts in [from, to), sorted by start. */

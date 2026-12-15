@@ -17,7 +17,7 @@ import { duePushes, sendPush } from './push';
 import { recoveryPush } from './recovery';
 import { deviceForPolarUser, getDevice, getOrCreateDevice, isDeviceId, Profile, putDevice, ScheduledPush } from './store';
 import type { PushSubscription } from '@block65/webcrypto-web-push';
-import { CalendarFilter, DEFAULT_KEYWORDS, isCalendarUrl, isWorkout, PlannedWorkout, plannedWorkouts, titleKey } from './calendar';
+import { CalendarFilter, DEFAULT_KEYWORDS, isCalendarUrl, upgradeKeywords, isWorkout, PlannedWorkout, plannedWorkouts, titleKey } from './calendar';
 import { Device } from './store';
 import {
   authorizeUrl,
@@ -518,16 +518,16 @@ async function calendarStatus(env: Env, d: Device) {
     try {
       const token = await googleToken(env, d);
       const [calendars, upcoming] = await Promise.all([listCalendars(token), loadPlanned(env, d, now, now + 7 * DAY_MS)]);
-      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars, allEvents: d.google.allEvents, keywords: d.google.keywords, upcoming };
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars, allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming };
     } catch (e) {
       console.error('google status', e);
       const error = e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable';
-      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars: [], allEvents: d.google.allEvents, keywords: d.google.keywords, upcoming: null, error };
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars: [], allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming: null, error };
     }
   }
   if (d.calendar) {
     const upcoming = await loadPlanned(env, d, now, now + 7 * DAY_MS).catch(() => null);
-    return { ...base, connected: true, source: 'ical', allEvents: d.calendar.allEvents, keywords: d.calendar.keywords, upcoming, error: upcoming ? undefined : 'calendar_unreachable' };
+    return { ...base, connected: true, source: 'ical', allEvents: d.calendar.allEvents, keywords: upgradeKeywords(d.calendar.keywords), upcoming, error: upcoming ? undefined : 'calendar_unreachable' };
   }
   return { ...base, connected: false, source: null, allEvents: false, keywords: DEFAULT_KEYWORDS, upcoming: [] };
 }

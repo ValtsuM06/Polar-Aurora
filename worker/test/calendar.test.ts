@@ -60,3 +60,19 @@ describe('isCalendarUrl', () => {
     expect(isCalendarUrl('https://evil.example/basic.ics')).toBe(false);
   });
 });
+
+describe('training words', () => {
+  it('recognises laji, aamulaji, puntti and sali', async () => {
+    const { isWorkout, DEFAULT_KEYWORDS } = await import('../src/calendar');
+    const f = { allEvents: false, keywords: DEFAULT_KEYWORDS };
+    for (const t of ['Laji', 'Aamulaji', 'Puntti', 'Sali', 'Punttisali']) expect(isWorkout(t, f)).toBe(true);
+    expect(isWorkout('Hammaslääkäri', f)).toBe(false);
+  });
+
+  it('adds the new words to a list saved with the earlier defaults, not to a trimmed list', async () => {
+    const { isWorkout, upgradeKeywords } = await import('../src/calendar');
+    const old = ['treeni', 'harjoitus', 'juoksu', 'lenkki', 'sali', 'kuntosali', 'pyöräily', 'uinti', 'hiihto', 'intervalli', 'peli', 'ottelu', 'kisa', 'workout', 'training', 'run', 'gym'];
+    expect(isWorkout('Aamulaji', { allEvents: false, keywords: old })).toBe(true);
+    expect(upgradeKeywords(['treeni'])).toEqual(['treeni']);
+  });
+});
