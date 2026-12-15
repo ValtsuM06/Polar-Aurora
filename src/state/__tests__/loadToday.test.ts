@@ -38,6 +38,7 @@ describe('loadToday', () => {
       '2026-12-15T10:00:00Z',
       deps({ health: fakeHealthSource({ energy: { localDate: '2026-12-15', activeKcal: 800, totalKcal: 2900 } }) }),
     );
-    expect(t).toMatchObject({ status: 'ok', targets: { kcal: 2900, source: 'polar' } });
+    // 12:00 local: 2900 so far + 70*24*0.5 projected resting
+    expect(t).toMatchObject({ status: 'ok', targets: { kcal: 3740, source: 'polar' } });
   });
 });

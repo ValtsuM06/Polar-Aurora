@@ -60,13 +60,13 @@ export default function TodayScreen() {
       )}
 
       <View style={ui.card}>
-        <Text style={ui.muted}>Syöty / {energy ? 'kulutus (Polar)' : 'tavoite'}</Text>
+        <Text style={ui.muted}>Syöty / {energy ? 'päivän kulutusennuste (Polar)' : 'tavoite'}</Text>
         <Text style={ui.big}>
           {fmtKcal(eaten.kcal)} / {fmtKcal(targets.kcal)}
         </Text>
         <Text style={[ui.muted, { color: balance < 0 ? colors.muted : colors.ok }]}>
           {balance < 0 ? `Vielä ${fmtKcal(-balance)}` : `Yli ${fmtKcal(balance)}`}
-          {energy ? ` · aktiivinen ${fmtKcal(energy.activeKcal)}` : ''}
+          {energy ? ` · kulutettu tähän mennessä ${fmtKcal(energy.totalKcal)}` : ''}
         </Text>
         <Bar label="Proteiini" value={eaten.proteinG} target={targets.proteinG} unit="g" />
         <Bar label="Hiilihydraatit" value={eaten.carbsG} target={targets.carbsG} unit="g" />

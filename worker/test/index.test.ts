@@ -52,6 +52,13 @@ describe('POST /analyze', () => {
     expect((await handle(req(big), env, async () => analysis)).status).toBe(413);
   });
 
+  it('returns 429 when the rate limit is hit', async () => {
+    const limited: Env = { ...env, LIMITER: { limit: async () => ({ success: false }) } as unknown as RateLimit };
+    const analyze = vi.fn();
+    expect((await handle(req(ok), limited, analyze)).status).toBe(429);
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
   it('rejects unsupported media types with 400', async () => {
     expect((await handle(req({ ...ok, mediaType: 'image/gif' }), env, async () => analysis)).status).toBe(400);
   });

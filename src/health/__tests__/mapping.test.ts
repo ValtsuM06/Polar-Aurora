@@ -1,4 +1,4 @@
-import { mapHealthConnectSleep, mapHealthKitSleep, sleepFromSegments, sleepWindow } from '../mapping';
+import { mapHealthConnectSleep, mapHealthKitSleep, preferPolar, sleepFromSegments, sleepWindow } from '../mapping';
 
 // Night 23:10–06:50 Helsinki (UTC+2) = 21:10Z–04:50Z
 describe('HealthKit sleep', () => {
@@ -50,6 +50,23 @@ describe('Health Connect sleep', () => {
     expect(s).toMatchObject({ endLocalDate: '2026-12-15', totalMin: 440, deepMin: 70, remMin: 80, awakeMin: 20 });
   });
 
+  it('does not count awake-in-bed (7) or unknown future codes as sleep', () => {
+    const s = sleepFromSegments(
+      mapHealthConnectSleep([
+        {
+          startTime: '2026-12-14T21:00:00Z',
+          endTime: '2026-12-15T05:00:00Z',
+          stages: [
+            { startTime: '2026-12-14T21:00:00Z', endTime: '2026-12-14T21:40:00Z', stage: 7 },
+            { startTime: '2026-12-14T21:40:00Z', endTime: '2026-12-15T04:40:00Z', stage: 4 },
+            { startTime: '2026-12-15T04:40:00Z', endTime: '2026-12-15T05:00:00Z', stage: 42 },
+          ],
+        },
+      ]),
+    );
+    expect(s).toMatchObject({ totalMin: 420, awakeMin: 60 });
+  });
+
   it('treats an unstaged session as light sleep', () => {
     const s = sleepFromSegments(mapHealthConnectSleep([{ startTime: '2026-12-14T22:00:00Z', endTime: '2026-12-15T05:00:00Z' }]));
     expect(s).toMatchObject({ totalMin: 420, lightMin: 420, deepMin: 0 });
@@ -63,5 +80,17 @@ describe('Health Connect sleep', () => {
 describe('sleepWindow', () => {
   it('spans previous evening 18:00 to 14:00 local', () => {
     expect(sleepWindow('2026-12-15')).toEqual({ start: '2026-12-14T16:00:00.000Z', end: '2026-12-15T12:00:00.000Z' });
+  });
+});
+
+describe('preferPolar', () => {
+  const s = (id: string, src: string) => ({ id, src });
+  it('keeps only Polar Flow samples when present', () => {
+    const out = preferPolar([s('a', 'com.apple.health.123'), s('b', 'fi.polar.polarflow'), s('c', 'fi.polar.polarflow')], (x) => x.src);
+    expect(out.map((x) => x.id)).toEqual(['b', 'c']);
+  });
+  it('falls back to one source so nights are not double-counted', () => {
+    const out = preferPolar([s('a', 'com.apple.health'), s('b', 'com.sleep.app'), s('c', 'com.apple.health')], (x) => x.src);
+    expect(out.map((x) => x.id)).toEqual(['a', 'c']);
   });
 });

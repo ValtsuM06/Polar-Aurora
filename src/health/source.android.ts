@@ -10,6 +10,8 @@ const PERMISSIONS = [
   { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
   { accessType: 'read', recordType: 'SleepSession' },
   { accessType: 'read', recordType: 'ExerciseSession' },
+  // Lets the background refresh read new workouts while the app is closed.
+  { accessType: 'read', recordType: 'BackgroundAccessPermission' },
 ] as const;
 
 const between = (w: { start: string; end: string }) => ({

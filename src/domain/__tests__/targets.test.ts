@@ -20,6 +20,17 @@ describe('computeTargets', () => {
     expect(t).toMatchObject({ kcal: 3000, proteinG: 140, carbsG: 490, source: 'polar' });
   });
 
+  it('projects the rest of the day on top of what Polar has measured so far', () => {
+    // 08:00 -> 2/3 of the day left: 1200 + 70*24*2/3 = 2320 -> above the 2310 fallback
+    const t = computeTargets(profile, { localDate: '2026-12-15', activeKcal: 300, totalKcal: 1200 }, [], 2 / 3);
+    expect(t).toMatchObject({ kcal: 2320, source: 'polar' });
+  });
+
+  it('never drops below the profile estimate early in the day', () => {
+    const t = computeTargets(profile, { localDate: '2026-12-15', activeKcal: 50, totalKcal: 450 }, [], 0.65);
+    expect(t.kcal).toBe(2310);
+  });
+
   it('raises carbs for more than 90 minutes of training', () => {
     const t = computeTargets(profile, null, [workout(60), workout(60)]);
     expect(t.carbsG).toBe(630);

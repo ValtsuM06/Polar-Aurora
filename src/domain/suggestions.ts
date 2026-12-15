@@ -90,7 +90,8 @@ export function suggest(input: SuggestInput): Suggestion[] {
   // Snack after a long gap during the day.
   const daytime = local.minutesOfDay >= DAY_START_MIN && local.minutesOfDay < DAY_END_MIN;
   const noMealYet = todayMeals.length === 0 && local.minutesOfDay >= NO_MEAL_YET_MIN;
-  if (daytime && (minutesSinceMeal > SNACK_GAP_MIN || noMealYet)) {
+  const longGap = lastMeal !== null && minutesSinceMeal > SNACK_GAP_MIN;
+  if (daytime && (longGap || noMealYet)) {
     out.push({
       key: `snack:${local.date}:${lastMeal ?? 'none'}`,
       at: nowIso,
@@ -110,7 +111,8 @@ export function suggest(input: SuggestInput): Suggestion[] {
     const m = Math.round(sleep.totalMin % 60);
     out.push({
       key: `sleep_adjust:${local.date}`,
-      at: sleep.end,
+      // Sleep often syncs well after waking; surface it when we learn about it.
+      at: Date.parse(sleep.end) > Date.parse(nowIso) ? sleep.end : nowIso,
       kind: 'sleep_adjust',
       title: `Uni ${h} h ${m} min, syvää ${sleep.deepMin} min`,
       body: 'Tasainen energia: proteiinia 3–4 h välein, kofeiini ennen klo 14.',

@@ -43,6 +43,22 @@ describe('analyzeFoodPhoto', () => {
     expect(r).toEqual({ ok: false, reason: 'server' });
   });
 
+  it('reports server when the body is not JSON (captive portal)', async () => {
+    const html = (async () => new Response('<html>login</html>', { status: 200 })) as unknown as typeof fetch;
+    expect(await analyzeFoodPhoto('x', deps(html))).toEqual({ ok: false, reason: 'server' });
+  });
+
+  it('reports server when the image cannot be prepared', async () => {
+    const d = { ...deps(respond(200, {})), prepareImage: async () => { throw new Error('HEIC'); } };
+    expect(await analyzeFoodPhoto('x', d)).toEqual({ ok: false, reason: 'server' });
+  });
+
+  it('gives up as offline after the timeout', async () => {
+    const hang = ((_u: string, init: RequestInit) =>
+      new Promise((_r, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as unknown as typeof fetch;
+    expect(await analyzeFoodPhoto('x', { ...deps(hang), timeoutMs: 10 })).toEqual({ ok: false, reason: 'offline' });
+  });
+
   it('sends the token and image to /analyze', async () => {
     const f = jest.fn(respond(200, { notFood: false, items: [lohi], kcalLow: 250, kcalHigh: 350 }));
     await analyzeFoodPhoto('x', deps(f as unknown as typeof fetch));

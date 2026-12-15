@@ -9,25 +9,41 @@ export type AnalyzeDeps = {
   appToken: string;
   prepareImage: (uri: string) => Promise<{ base64: string; mediaType: 'image/jpeg' }>;
   fetch: typeof fetch;
+  timeoutMs?: number;
 };
 
 type ServerBody = { notFood: boolean; items: FoodItem[]; kcalLow: number; kcalHigh: number };
 
 export async function analyzeFoodPhoto(uri: string, deps: AnalyzeDeps): Promise<AnalyzeResult> {
-  const { base64, mediaType } = await deps.prepareImage(uri);
+  let image: { base64: string; mediaType: 'image/jpeg' };
+  try {
+    image = await deps.prepareImage(uri);
+  } catch {
+    return { ok: false, reason: 'server' };
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), deps.timeoutMs ?? 45_000);
   let res: Response;
   try {
     res = await deps.fetch(`${deps.endpoint.replace(/\/$/, '')}/analyze`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-app-token': deps.appToken },
-      body: JSON.stringify({ imageBase64: base64, mediaType }),
+      body: JSON.stringify({ imageBase64: image.base64, mediaType: image.mediaType }),
+      signal: abort.signal,
     });
   } catch {
     return { ok: false, reason: 'offline' };
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) return { ok: false, reason: 'server' };
-  const body = (await res.json()) as ServerBody;
-  if (body.notFood || body.items.length === 0) return { ok: false, reason: 'not_food' };
+  let body: ServerBody;
+  try {
+    body = (await res.json()) as ServerBody;
+  } catch {
+    return { ok: false, reason: 'server' };
+  }
+  if (body.notFood || !Array.isArray(body.items) || body.items.length === 0) return { ok: false, reason: 'not_food' };
   const sum = sumMacros(body.items);
   return {
     ok: true,

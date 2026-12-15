@@ -46,15 +46,28 @@ export function mapHealthKitSleep(samples: readonly { startDate: Date; endDate: 
   }));
 }
 
-/** Health Connect SleepStageType: 0 unknown, 1 awake, 2 sleeping, 3 out of bed, 4 light, 5 deep, 6 REM */
-const HC_STAGE: Record<number, SleepStage> = { 0: 'asleep', 1: 'awake', 2: 'asleep', 3: 'awake', 4: 'light', 5: 'deep', 6: 'rem' };
+/** Health Connect SleepStageType: 0 unknown, 1 awake, 2 sleeping, 3 out of bed, 4 light, 5 deep, 6 REM, 7 awake in bed */
+const HC_STAGE: Record<number, SleepStage> = { 0: 'asleep', 1: 'awake', 2: 'asleep', 3: 'awake', 4: 'light', 5: 'deep', 6: 'rem', 7: 'awake' };
 
 export function mapHealthConnectSleep(
   sessions: readonly { startTime: string; endTime: string; stages?: { startTime: string; endTime: string; stage: number }[] }[],
 ): SleepSegment[] {
   return sessions.flatMap((s) =>
     s.stages && s.stages.length > 0
-      ? s.stages.map((st) => ({ start: st.startTime, end: st.endTime, stage: HC_STAGE[st.stage] ?? 'asleep' }))
+      ? s.stages.map((st) => ({ start: st.startTime, end: st.endTime, stage: HC_STAGE[st.stage] ?? 'awake' }))
       : [{ start: s.startTime, end: s.endTime, stage: 'asleep' as const }],
   );
+}
+
+const isPolar = (bundleId: string | undefined) => !!bundleId && bundleId.toLowerCase().startsWith('fi.polar');
+
+/**
+ * Apple Health mixes sources (Polar Flow, iPhone, Apple Watch, other apps) and adding them up would
+ * double-count. Use Polar Flow's samples when there are any; otherwise those of a single source.
+ */
+export function preferPolar<T>(items: readonly T[], bundleId: (t: T) => string | undefined): T[] {
+  const polar = items.filter((t) => isPolar(bundleId(t)));
+  if (polar.length > 0) return polar;
+  const first = items.length > 0 ? bundleId(items[0]) : undefined;
+  return items.filter((t) => bundleId(t) === first);
 }

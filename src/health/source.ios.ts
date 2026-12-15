@@ -5,7 +5,7 @@ import {
   requestAuthorization,
 } from '@kingstinct/react-native-healthkit';
 import { HealthSource } from './HealthSource';
-import { dayWindow, mapHealthKitSleep, sleepFromSegments, sleepWindow } from './mapping';
+import { dayWindow, mapHealthKitSleep, preferPolar, sleepFromSegments, sleepWindow } from './mapping';
 
 const READ = [
   'HKQuantityTypeIdentifierActiveEnergyBurned',
@@ -42,12 +42,13 @@ export function createHealthSource(): HealthSource {
         limit: -1,
         filter: range(sleepWindow(localDate)),
       });
-      return sleepFromSegments(mapHealthKitSleep(samples.map((s) => ({ ...s, value: Number(s.value) }))));
+      const own = preferPolar(samples, (s) => s.sourceRevision?.source.bundleIdentifier);
+      return sleepFromSegments(mapHealthKitSleep(own.map((s) => ({ ...s, value: Number(s.value) }))));
     },
 
     async getWorkouts(localDate) {
       const workouts = await queryWorkoutSamples({ limit: -1, filter: range(dayWindow(localDate)) });
-      return workouts.map((w) => ({
+      return preferPolar(workouts, (w) => w.sourceRevision?.source.bundleIdentifier).map((w) => ({
         start: w.startDate.toISOString(),
         end: w.endDate.toISOString(),
         kcal: Math.round(w.totalEnergyBurned?.quantity ?? 0),

@@ -1,6 +1,6 @@
 import { computeTargets, Targets } from '../domain/targets';
 import { suggest, Suggestion } from '../domain/suggestions';
-import { toLocalDate } from '../domain/time';
+import { localParts, toLocalDate } from '../domain/time';
 import { DayEnergy, Macros, Meal, Profile, Sleep, sumMacros, Workout } from '../domain/types';
 import { HealthSource, PermissionState } from '../health/HealthSource';
 
@@ -35,7 +35,8 @@ export async function loadToday(now: string, deps: TodayDeps): Promise<Today> {
     deps.health.getLastNightSleep(localDate),
     deps.health.getWorkouts(localDate),
   ]);
-  const targets = computeTargets(profile, energy, workouts);
+  const dayFractionLeft = 1 - localParts(now).minutesOfDay / (24 * 60);
+  const targets = computeTargets(profile, energy, workouts, dayFractionLeft);
   const eaten = sumMacros(meals.map((m) => ({ name: '', grams: 0, macros: m.total, confidence: 'high' as const })));
   const status: TodayStatus = deps.permission !== 'granted' ? 'no_permission' : energy ? 'ok' : 'no_polar_data';
   return {

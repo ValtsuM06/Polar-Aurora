@@ -23,6 +23,7 @@ export default function CaptureScreen() {
   const [items, setItems] = useState<FoodItem[]>([]);
   const [range, setRange] = useState<{ low: number; high: number } | null>(null);
   const [error, setError] = useState<string>('');
+  const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
 
   const takePhoto = async () => {
@@ -32,7 +33,14 @@ export default function CaptureScreen() {
       setPhase('error');
       return;
     }
-    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    let res: ImagePicker.ImagePickerResult;
+    try {
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    } catch {
+      setError(ERRORS.camera);
+      setPhase('error');
+      return;
+    }
     if (res.canceled) {
       router.back();
       return;
@@ -40,7 +48,7 @@ export default function CaptureScreen() {
     const uri = res.assets[0].uri;
     setPhoto(uri);
     setPhase('analyzing');
-    const r = await analyze(uri);
+    const r = await analyze(uri).catch(() => ({ ok: false as const, reason: 'server' as const }));
     if (r.ok) {
       setItems(r.items);
       const k = Math.max(1, r.total.kcal);
@@ -80,14 +88,22 @@ export default function CaptureScreen() {
   };
 
   const save = async () => {
-    const { meals } = await getRepos();
-    await meals.addMeal({
-      eatenAt: new Date().toISOString(),
-      items,
-      total: { ...total, kcalLow: Math.min(low, total.kcal), kcalHigh: Math.max(high, total.kcal) },
-      photoUri: photo,
-    });
-    router.back();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const { meals } = await getRepos();
+      await meals.addMeal({
+        eatenAt: new Date().toISOString(),
+        items,
+        total: { ...total, kcalLow: Math.min(low, total.kcal), kcalHigh: Math.max(high, total.kcal) },
+        photoUri: photo,
+      });
+      router.back();
+    } catch {
+      setSaving(false);
+      setError('Tallennus epäonnistui. Yritä uudelleen.');
+      setPhase('error');
+    }
   };
 
   return (
@@ -164,7 +180,7 @@ export default function CaptureScreen() {
         </View>
       )}
 
-      {items.length > 0 && <Button title="Tallenna ateria" onPress={save} />}
+      {items.length > 0 && <Button title={saving ? 'Tallennetaan…' : 'Tallenna ateria'} onPress={save} disabled={saving} />}
     </ScrollView>
   );
 }

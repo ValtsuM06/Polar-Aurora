@@ -6,6 +6,8 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   /** Shared secret the app sends in X-App-Token */
   APP_TOKEN: string;
+  /** Cloudflare rate-limit binding (wrangler.toml); limits analyses per client IP */
+  LIMITER?: RateLimit;
 }
 
 export type Analyzer = (imageBase64: string, mediaType: MediaType) => Promise<FoodAnalysis>;
@@ -13,13 +15,29 @@ export type Analyzer = (imageBase64: string, mediaType: MediaType) => Promise<Fo
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MEDIA_TYPES: MediaType[] = ['image/jpeg', 'image/png', 'image/webp'];
 
+/** Constant-time string comparison so the token can't be guessed byte by byte from response timing. */
+function sameToken(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 export async function handle(req: Request, env: Env, analyze: Analyzer): Promise<Response> {
   const url = new URL(req.url);
   if (req.method !== 'POST' || url.pathname !== '/analyze') return json(404, { error: 'not_found' });
-  if (!env.APP_TOKEN || req.headers.get('x-app-token') !== env.APP_TOKEN) return json(401, { error: 'unauthorized' });
+  if (!env.APP_TOKEN || !sameToken(req.headers.get('x-app-token') ?? '', env.APP_TOKEN)) {
+    return json(401, { error: 'unauthorized' });
+  }
+  if (env.LIMITER) {
+    const { success } = await env.LIMITER.limit({ key: req.headers.get('cf-connecting-ip') ?? 'unknown' });
+    if (!success) return json(429, { error: 'rate_limited' });
+  }
 
   let body: { imageBase64?: unknown; mediaType?: unknown };
   try {

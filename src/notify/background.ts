@@ -8,7 +8,10 @@ const TASK = 'polar-aurora-refresh';
 // Must run at module load (imported from the root layout) so the OS can wake the task.
 TaskManager.defineTask(TASK, async () => {
   try {
-    const today = await loadTodayNow();
+    const today = await loadTodayNow({ background: true });
+    // If health data could not be read (phone locked, no background access), keep the existing
+    // schedule instead of rebuilding it from empty data.
+    if (today.status !== 'ok') return BackgroundTask.BackgroundTaskResult.Success;
     await syncNotifications(today.suggestions);
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch (e) {

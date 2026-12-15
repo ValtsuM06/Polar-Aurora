@@ -20,8 +20,12 @@ export function ensureHealthPermission(force = false): Promise<PermissionState> 
   return permission;
 }
 
-export async function loadTodayNow(): Promise<Today> {
-  const [{ meals, profile }, perm] = await Promise.all([getRepos(), ensureHealthPermission()]);
+/** In the background no permission dialog can be shown, so reads just try and degrade to "no data". */
+export async function loadTodayNow(opts: { background?: boolean } = {}): Promise<Today> {
+  const [{ meals, profile }, perm] = await Promise.all([
+    getRepos(),
+    opts.background ? Promise.resolve<PermissionState>('granted') : ensureHealthPermission(),
+  ]);
   return loadToday(new Date().toISOString(), {
     health,
     permission: perm,

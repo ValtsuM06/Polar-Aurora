@@ -88,6 +88,21 @@ describe('suggest', () => {
     expect(k).toContain('snack');
   });
 
+  it('does not nag about snacks before 10:00 when nothing is logged yet', () => {
+    expect(kinds(base({ now: '2026-12-15T06:05:00Z', meals: [] }))).not.toContain('snack');
+  });
+
+  it('says you have not eaten yet from 10:00 on', () => {
+    const out = suggest(base({ now: '2026-12-15T08:30:00Z', meals: [] }));
+    expect(out.find((s) => s.kind === 'snack')?.title).toBe('Et ole vielä syönyt tänään');
+  });
+
+  it('gives every suggestion a stable key', () => {
+    const a = suggest(base({ now: '2026-12-15T13:00:00Z' }));
+    const b = suggest(base({ now: '2026-12-15T13:05:00Z' }));
+    expect(a.map((s) => s.key)).toEqual(b.map((s) => s.key));
+  });
+
   it('does not suggest snacks at night', () => {
     const k = kinds(base({ now: '2026-12-15T21:00:00Z', meals: [meal('2026-12-15T08:30:00Z', 200)] }));
     expect(k).not.toContain('snack');
@@ -97,7 +112,7 @@ describe('suggest', () => {
     const out = suggest(base({ sleep: sleep(400, 65) }));
     const s = out.find((x) => x.kind === 'sleep_adjust');
     expect(s).toBeDefined();
-    expect(s?.at).toBe('2026-12-15T05:00:00Z');
+    expect(s?.at).toBe('2026-12-15T10:00:00.000Z'); // sleep synced after waking -> shown now
   });
 
   it('adjusts when deep sleep is low even if the night was long', () => {
