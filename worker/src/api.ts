@@ -209,14 +209,15 @@ function privacyPage(): Response {
 <p>Polar Aurora on henkilökohtainen ravinto- ja palautumissovellus. Se arvioi aterioiden kalorit kuvasta ja vertaa niitä Polar-laitteen kulutustietoihin.</p>
 <h2>Mitä tietoja käsitellään</h2>
 <ul>
-<li><b>Ateriat ja profiili</b> tallentuvat vain omalle laitteellesi (selaimen muistiin).</li>
+<li><b>Ateriat</b> tallentuvat vain omalle laitteellesi (selaimen muistiin).</li>
+<li><b>Profiili</b> (paino, laji ja tavalliset treeniajat) tallennetaan myös palvelimelle, jotta ateriamuistutukset voidaan ajoittaa.</li>
 <li><b>Ruokakuvat</b> lähetetään analysoitaviksi Anthropicin Claude-tekoälylle. Kuvia ei tallenneta palvelimelle.</li>
 <li><b>Polar-tiedot</b> (aktiivisuus, harjoitukset, uni ja palautuminen) haetaan Polar AccessLinkin kautta, kun yhdistät Polar-tilisi.</li>
 <li><b>Google-kalenteri</b>: sovellus pyytää vain lukuoikeuden (calendar.readonly). Tapahtumien nimiä ja aikoja käytetään treenien tunnistamiseen ja ateriamuistutusten ajoittamiseen. Kalenteriin ei kirjoiteta mitään.</li>
 <li><b>Ilmoitukset</b>: palvelin säilyttää laitteesi ilmoitustilauksen ja ajastetut muistutukset.</li>
 </ul>
 <h2>Säilytys</h2>
-<p>Palvelin tallentaa laitekohtaisen satunnaisen tunnisteen, Polar- ja Google-yhteyksien kirjautumistunnisteet sekä asetuksesi (esim. valitut kalenterit ja treenisanat). Kalenteritapahtumia ei tallenneta pysyvästi.</p>
+<p>Palvelin tallentaa laitekohtaisen satunnaisen tunnisteen, Polar- ja Google-yhteyksien kirjautumistunnisteet sekä asetuksesi (esim. valitut kalenterit ja treenisanat) sekä niiden kalenteritapahtumien nimet, jotka olet merkinnyt treeneiksi tai piilottanut. Muita kalenteritapahtumia ei tallenneta pysyvästi.</p>
 <h2>Luovutus</h2>
 <p>Tietoja ei myydä eikä luovuteta kolmansille osapuolille. Ainoat ulkopuoliset palvelut ovat Polar, Google, Anthropic (kuva-analyysi) ja Cloudflare (palvelin).</p>
 <p>Polar Auroran tapa käyttää Googlen API-rajapinnoista saatuja tietoja noudattaa <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> -käytäntöä, mukaan lukien Limited Use -vaatimukset.</p>
