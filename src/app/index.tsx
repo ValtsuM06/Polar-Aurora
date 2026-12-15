@@ -4,6 +4,7 @@ import { ActivityIndicator, Linking, Platform, RefreshControl, ScrollView, Text,
 import { Today } from '../state/loadToday';
 import { loadTodayNow } from '../state/services';
 import { Bar, Button } from '../ui/components';
+import { MonthCalendar } from '../ui/MonthCalendar';
 import { colors, fmtKcal, fmtMin, fmtTime, ui } from '../ui/theme';
 import { syncNotifications } from '../notify/sync';
 
@@ -145,7 +146,8 @@ export default function TodayScreen() {
       </View>
 
       <Button title="📷 Kuvaa ruoka" onPress={() => router.push('/capture')} />
-      {Platform.OS === 'web' && <Button secondary title="📅 Kalenteri – valitse treenit" onPress={() => router.push('/calendar')} />}
+      {Platform.OS === 'web' && <MonthCalendar onChange={refresh} onNotConnected={() => router.push('/settings')} />}
+
       <View style={ui.row}>
         <View style={{ flex: 1 }}>
           <Link href="/history" asChild>

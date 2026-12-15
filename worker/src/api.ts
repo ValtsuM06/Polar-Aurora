@@ -263,10 +263,21 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     const d = await getDevice(env.STORE, id);
     if (!d) return json(404, { error: 'no_device' });
     if (req.method === 'GET' && path === '/api/calendar/events') {
-      const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') ?? 7) || 7));
-      const now = Date.now();
+      // Either ?from=YYYY-MM-DD&to=YYYY-MM-DD (Helsinki days, inclusive, max 62) or ?days=N from now.
+      const fromQ = url.searchParams.get('from');
+      const toQ = url.searchParams.get('to');
+      let range: [number, number];
+      if (fromQ || toQ) {
+        if (!fromQ || !toQ || !DATE.test(fromQ) || !DATE.test(toQ)) return json(400, { error: 'bad_range' });
+        range = [dayRange(fromQ)[0], dayRange(toQ)[1]];
+        if (range[1] <= range[0] || range[1] - range[0] > 62 * DAY_MS) return json(400, { error: 'bad_range' });
+      } else {
+        const days = Math.min(31, Math.max(1, Number(url.searchParams.get('days') ?? 7) || 7));
+        const now = Date.now();
+        range = [now - 60 * 60_000, now + days * DAY_MS];
+      }
       try {
-        return json(200, { connected: !!(d.google || d.calendar), events: await loadEvents(env, d, now - 60 * 60_000, now + days * DAY_MS) });
+        return json(200, { connected: !!(d.google || d.calendar), events: await loadEvents(env, d, ...range) });
       } catch (e) {
         console.error('calendar events', e);
         return json(502, { error: e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable' });

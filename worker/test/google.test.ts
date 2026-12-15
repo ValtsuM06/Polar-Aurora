@@ -151,3 +151,19 @@ describe('calendar view choices', () => {
     expect((await call(env, '/api/calendar/choice', { method: 'POST', body: JSON.stringify({ title: 'x', workout: 'yes' }) })).status).toBe(400);
   });
 });
+
+describe('calendar events by date range', () => {
+  it('accepts a month range and rejects bad or too long ranges', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [], google: { refreshToken: 'rt', calendarId: 'primary', allEvents: true, keywords: [] } });
+    await env.STORE.put(`gtok:${ID}`, 'at');
+    const f = vi.fn(async (_u: string) => Response.json({ items: [] }));
+    vi.stubGlobal('fetch', f);
+    expect((await call(env, '/api/calendar/events?from=2026-12-01&to=2026-12-31')).status).toBe(200);
+    const q = new URL(String(f.mock.calls[0][0])).searchParams;
+    expect(q.get('timeMin')).toBe('2026-11-30T22:00:00.000Z');
+    expect(q.get('timeMax')).toBe('2026-12-31T22:00:00.000Z');
+    expect((await call(env, '/api/calendar/events?from=2026-12-01')).status).toBe(400);
+    expect((await call(env, '/api/calendar/events?from=2026-01-01&to=2026-12-31')).status).toBe(400);
+  });
+});

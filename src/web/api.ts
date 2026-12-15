@@ -86,8 +86,11 @@ export async function removeCalendar(): Promise<void> {
 
 export type CalendarEvent = PlannedWorkout & { workout: boolean };
 
-export async function getCalendarEvents(days = 7): Promise<{ connected: boolean; events: CalendarEvent[] } | { error: string }> {
-  const res = await api(`/api/calendar/events?days=${days}`);
+export async function getCalendarEvents(
+  range: number | { from: string; to: string } = 7,
+): Promise<{ connected: boolean; events: CalendarEvent[] } | { error: string }> {
+  const q = typeof range === 'number' ? `days=${range}` : `from=${range.from}&to=${range.to}`;
+  const res = await api(`/api/calendar/events?${q}`);
   const body = (await res.json().catch(() => ({ error: 'server' }))) as { connected: boolean; events: CalendarEvent[] } | { error: string };
   return res.ok ? body : { error: 'error' in body ? body.error : 'server' };
 }
