@@ -5,6 +5,8 @@ import { Meal, Profile, Sleep, Workout } from './types';
 export type SuggestionKind = 'pre_workout' | 'recovery' | 'snack' | 'sleep_adjust' | 'remaining';
 
 export type Suggestion = {
+  /** Stable id so the same advice is notified only once (e.g. one recovery per workout) */
+  key: string;
   /** ISO time the suggestion applies from */
   at: string;
   kind: SuggestionKind;
@@ -63,6 +65,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
     const p = Math.round(profile.weightKg * RECOVERY_PROTEIN_G_PER_KG);
     const c = Math.round(profile.weightKg * RECOVERY_CARBS_G_PER_KG);
     out.push({
+      key: `recovery:${recent.end}`,
       at: nowIso,
       kind: 'recovery',
       title: 'Palautumisateria nyt',
@@ -76,6 +79,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
     if (ahead < PRE_WORKOUT_MIN_AHEAD || ahead > PRE_WORKOUT_MAX_AHEAD) continue;
     if (minutesSinceMeal <= PRE_WORKOUT_RECENT_MEAL_MIN) continue;
     out.push({
+      key: `pre_workout:${local.date}:${hhmm}`,
       at: addMinutes(nowIso, Math.max(0, ahead - PRE_WORKOUT_LEAD_MIN)),
       kind: 'pre_workout',
       title: `Välipala ennen klo ${hhmm} treeniä`,
@@ -88,6 +92,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
   const noMealYet = todayMeals.length === 0 && local.minutesOfDay >= NO_MEAL_YET_MIN;
   if (daytime && (minutesSinceMeal > SNACK_GAP_MIN || noMealYet)) {
     out.push({
+      key: `snack:${local.date}:${lastMeal ?? 'none'}`,
       at: nowIso,
       kind: 'snack',
       title: noMealYet ? 'Et ole vielä syönyt tänään' : 'Aika välipalalle',
@@ -104,6 +109,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
     const h = Math.floor(sleep.totalMin / 60);
     const m = Math.round(sleep.totalMin % 60);
     out.push({
+      key: `sleep_adjust:${local.date}`,
       at: sleep.end,
       kind: 'sleep_adjust',
       title: `Uni ${h} h ${m} min, syvää ${sleep.deepMin} min`,
@@ -115,6 +121,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
   const proteinEaten = todayMeals.reduce((s, m) => s + m.total.proteinG, 0);
   if (local.minutesOfDay >= EVENING_MIN && proteinEaten < targets.proteinG * PROTEIN_SHORTFALL_RATIO) {
     out.push({
+      key: `remaining:${local.date}`,
       at: nowIso,
       kind: 'remaining',
       title: 'Proteiinia puuttuu',

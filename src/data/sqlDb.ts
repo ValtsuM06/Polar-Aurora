@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS meals (
   photo_uri TEXT
 );
 CREATE INDEX IF NOT EXISTS meals_local_date ON meals(local_date);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL
+);
 `;
 
 export async function migrate(db: SqlDb): Promise<void> {

@@ -1,0 +1,170 @@
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, ScrollView, Text, TextInput, View } from 'react-native';
+import { rescaleItem } from '../ai/analyzeFood';
+import { FoodItem, sumMacros } from '../domain/types';
+import { analyze, getRepos } from '../state/services';
+import { Button } from '../ui/components';
+import { colors, fmtKcal, ui } from '../ui/theme';
+
+type Phase = 'camera' | 'analyzing' | 'review' | 'error';
+
+const ERRORS = {
+  not_food: 'En tunnistanut kuvasta ruokaa. Voit lisätä ruoan käsin.',
+  offline: 'Ei verkkoyhteyttä. Yritä uudelleen tai lisää ruoka käsin.',
+  server: 'Arviointi epäonnistui. Yritä uudelleen tai lisää ruoka käsin.',
+  camera: 'Kameran käyttö ei ole sallittu. Salli se puhelimen asetuksista.',
+} as const;
+
+export default function CaptureScreen() {
+  const [phase, setPhase] = useState<Phase>('camera');
+  const [photo, setPhoto] = useState<string | undefined>();
+  const [items, setItems] = useState<FoodItem[]>([]);
+  const [range, setRange] = useState<{ low: number; high: number } | null>(null);
+  const [error, setError] = useState<string>('');
+  const [manual, setManual] = useState({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
+
+  const takePhoto = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      setError(ERRORS.camera);
+      setPhase('error');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (res.canceled) {
+      router.back();
+      return;
+    }
+    const uri = res.assets[0].uri;
+    setPhoto(uri);
+    setPhase('analyzing');
+    const r = await analyze(uri);
+    if (r.ok) {
+      setItems(r.items);
+      const k = Math.max(1, r.total.kcal);
+      setRange({ low: r.total.kcalLow / k, high: r.total.kcalHigh / k });
+      setPhase('review');
+    } else {
+      setError(ERRORS[r.reason]);
+      setPhase('error');
+    }
+  };
+
+  useEffect(() => {
+    // Opening the camera on mount is the point of this screen; state updates happen after it returns.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    takePhoto();
+  }, []);
+
+  const total = sumMacros(items);
+  // Keep the model's relative uncertainty around the edited total; manual-only meals get ±15 %.
+  const low = Math.round(total.kcal * (range?.low ?? 0.85));
+  const high = Math.round(total.kcal * (range?.high ?? 1.15));
+
+  const addManual = () => {
+    const n = (s: string) => Number(s.replace(',', '.')) || 0;
+    if (!manual.name || !manual.kcal) return;
+    setItems([
+      ...items,
+      {
+        name: manual.name,
+        grams: 0,
+        macros: { kcal: n(manual.kcal), proteinG: n(manual.proteinG), carbsG: n(manual.carbsG), fatG: n(manual.fatG) },
+        confidence: 'high',
+      },
+    ]);
+    setManual({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
+    setPhase('review');
+  };
+
+  const save = async () => {
+    const { meals } = await getRepos();
+    await meals.addMeal({
+      eatenAt: new Date().toISOString(),
+      items,
+      total: { ...total, kcalLow: Math.min(low, total.kcal), kcalHigh: Math.max(high, total.kcal) },
+      photoUri: photo,
+    });
+    router.back();
+  };
+
+  return (
+    <ScrollView style={ui.screen} contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
+      {photo && <Image source={{ uri: photo }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 14 }} />}
+
+      {phase === 'analyzing' && (
+        <View style={[ui.card, { alignItems: 'center' }]}>
+          <ActivityIndicator color={colors.accent} />
+          <Text style={ui.muted}>Arvioidaan ravintoarvoja…</Text>
+        </View>
+      )}
+
+      {phase === 'error' && (
+        <View style={[ui.card, { borderColor: colors.warn }]}>
+          <Text style={ui.text}>{error}</Text>
+          <Button secondary title="Ota uusi kuva" onPress={takePhoto} />
+        </View>
+      )}
+
+      {items.length > 0 && (
+        <View style={ui.card}>
+          <Text style={ui.muted}>Arvio – korjaa grammat tarvittaessa</Text>
+          <Text style={ui.big}>≈ {fmtKcal(total.kcal)}</Text>
+          <Text style={ui.muted}>
+            ({low}–{high} kcal) · P {Math.round(total.proteinG)} g · H {Math.round(total.carbsG)} g · R {Math.round(total.fatG)} g
+          </Text>
+          {items.map((it, i) => (
+            <View key={`${it.name}-${i}`} style={[ui.row, { paddingVertical: 6 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={ui.text}>
+                  {it.name} {it.confidence === 'low' ? '⚠︎' : ''}
+                </Text>
+                <Text style={ui.muted}>
+                  {it.macros.kcal} kcal{it.confidence === 'low' ? ' · epävarma arvio' : ''}
+                </Text>
+              </View>
+              {it.grams > 0 && (
+                <TextInput
+                  style={[ui.input, { width: 80, textAlign: 'right' }]}
+                  keyboardType="number-pad"
+                  defaultValue={String(it.grams)}
+                  onEndEditing={(e) => {
+                    const g = Number(e.nativeEvent.text);
+                    if (g > 0) setItems(items.map((x, j) => (j === i ? rescaleItem(x, g) : x)));
+                  }}
+                />
+              )}
+              {it.grams > 0 && <Text style={ui.muted}>g</Text>}
+              <Button secondary title="✕" onPress={() => setItems(items.filter((_, j) => j !== i))} />
+            </View>
+          ))}
+        </View>
+      )}
+
+      {(phase === 'review' || phase === 'error') && (
+        <View style={ui.card}>
+          <Text style={ui.h2}>Lisää käsin</Text>
+          <TextInput style={ui.input} placeholder="Ruoka" placeholderTextColor={colors.muted} value={manual.name} onChangeText={(name) => setManual({ ...manual, name })} />
+          <View style={ui.row}>
+            {(['kcal', 'proteinG', 'carbsG', 'fatG'] as const).map((k) => (
+              <TextInput
+                key={k}
+                style={[ui.input, { flex: 1 }]}
+                placeholder={{ kcal: 'kcal', proteinG: 'P g', carbsG: 'H g', fatG: 'R g' }[k]}
+                placeholderTextColor={colors.muted}
+                keyboardType="decimal-pad"
+                value={manual[k]}
+                onChangeText={(v) => setManual({ ...manual, [k]: v })}
+              />
+            ))}
+          </View>
+          <Button secondary title="Lisää" onPress={addManual} disabled={!manual.name || !manual.kcal} />
+        </View>
+      )}
+
+      {items.length > 0 && <Button title="Tallenna ateria" onPress={save} />}
+    </ScrollView>
+  );
+}

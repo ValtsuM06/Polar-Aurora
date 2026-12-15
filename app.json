@@ -43,7 +43,17 @@
             "minSdkVersion": 26
           }
         }
-      ]
-    ]
+      ],
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Polar Aurora käyttää kameraa ruoka-annosten kuvaamiseen."
+        }
+      ],
+      "expo-background-task"
+    ],
+    "scheme": "polaraurora"
   }
 }

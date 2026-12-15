@@ -1,4 +1,4 @@
-import { localParts, toLocalDate } from '../time';
+import { localParts, localTimeToIso, previousLocalDate, toLocalDate } from '../time';
 
 describe('time', () => {
   it('attributes late-evening UTC times to the next Helsinki day', () => {
@@ -11,8 +11,6 @@ describe('time', () => {
     expect(localParts('2026-07-01T12:00:00Z').minutesOfDay).toBe(15 * 60);
   });
 });
-
-import { localTimeToIso, previousLocalDate } from '../time';
 
 describe('localTimeToIso', () => {
   it('converts Helsinki midnight in winter', () => {
