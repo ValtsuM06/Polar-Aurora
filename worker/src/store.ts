@@ -1,4 +1,5 @@
 import type { PushSubscription } from '@block65/webcrypto-web-push';
+import type { GoogleLink } from './google';
 
 export type Profile = { weightKg: number; sport: string; usualTrainingTimes: string[] };
 export type ScheduledPush = { key: string; at: string; title: string; body: string };
@@ -10,6 +11,8 @@ export type Device = {
   push?: PushSubscription;
   /** secret iCal address of the user's training calendar (read-only) */
   calendar?: { url: string; allEvents: boolean; keywords: string[] };
+  /** Google sign-in (read-only calendar); takes precedence over `calendar` */
+  google?: GoogleLink;
   schedule: ScheduledPush[];
   /** keys already delivered, newest last (capped) */
   sent: string[];

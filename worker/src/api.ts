@@ -19,8 +19,18 @@ import { deviceForPolarUser, getDevice, getOrCreateDevice, isDeviceId, Profile, 
 import type { PushSubscription } from '@block65/webcrypto-web-push';
 import { DEFAULT_KEYWORDS, isCalendarUrl, PlannedWorkout, plannedWorkouts } from './calendar';
 import { Device } from './store';
+import {
+  authorizeUrl,
+  exchangeGoogleCode,
+  GoogleAuthError,
+  GoogleEnv,
+  googleWorkouts,
+  listCalendars,
+  refreshAccessToken,
+  revoke,
+} from './google';
 
-export interface Env {
+export interface Env extends GoogleEnv {
   ANTHROPIC_API_KEY: string;
   /** Shared secret for the native app's /analyze */
   APP_TOKEN: string;
@@ -44,8 +54,19 @@ const DAY_MS = 86_400_000;
 /** Pre-workout snack reminder lead time, same as the app's rule. */
 const PRE_WORKOUT_LEAD_MS = 90 * 60_000;
 
-/** Fetches the calendar (cached at Cloudflare's edge for 10 min) and returns workouts in [from, to). */
-export async function loadPlanned(d: Device, from: number, to: number): Promise<PlannedWorkout[]> {
+/** Google access token, cached in KV until shortly before it expires. */
+async function googleToken(env: Env, d: Device): Promise<string> {
+  const key = `gtok:${d.id}`;
+  const cached = await env.STORE.get(key);
+  if (cached) return cached;
+  const { token, expiresIn } = await refreshAccessToken(env, d.google!.refreshToken);
+  await env.STORE.put(key, token, { expirationTtl: Math.max(60, expiresIn - 120) });
+  return token;
+}
+
+/** Workouts in [from, to) from Google (signed in) or the secret iCal address (cached 10 min at the edge). */
+export async function loadPlanned(env: Env, d: Device, from: number, to: number): Promise<PlannedWorkout[]> {
+  if (d.google) return googleWorkouts(await googleToken(env, d), d.google, from, to);
   if (!d.calendar) return [];
   const res = await fetch(d.calendar.url, { cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   if (!res.ok) throw new Error(`calendar ${res.status}`);
@@ -165,7 +186,7 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     const d = await getOrCreateDevice(env.STORE, id);
     if (body.profile && typeof body.profile.weightKg === 'number') d.profile = body.profile;
     await putDevice(env.STORE, d);
-    return json(200, { polarConnected: !!d.polar, pushEnabled: !!d.push, calendarConnected: !!d.calendar, vapidPublicKey: env.VAPID_PUBLIC_KEY });
+    return json(200, { polarConnected: !!d.polar, pushEnabled: !!d.push, calendarConnected: !!(d.calendar || d.google), vapidPublicKey: env.VAPID_PUBLIC_KEY });
   }
 
   if (path === '/api/calendar') {
@@ -173,35 +194,88 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     if (!isDeviceId(id)) return json(400, { error: 'bad_device' });
     const d = await getDevice(env.STORE, id);
     if (!d) return json(404, { error: 'no_device' });
-    const now = Date.now();
     if (req.method === 'DELETE') {
+      if (d.google) {
+        await revoke(d.google.refreshToken);
+        await env.STORE.delete(`gtok:${d.id}`);
+      }
+      delete d.google;
       delete d.calendar;
       await putDevice(env.STORE, d);
-      return json(200, { connected: false });
+      return json(200, await calendarStatus(env, d));
     }
     if (req.method === 'POST') {
-      const body = (await req.json().catch(() => ({}))) as { url?: unknown; allEvents?: unknown; keywords?: unknown };
-      const url = typeof body.url === 'string' ? body.url.trim() : '';
-      if (!isCalendarUrl(url)) return json(400, { error: 'bad_url' });
+      const body = (await req.json().catch(() => ({}))) as { url?: unknown; calendarId?: unknown; allEvents?: unknown; keywords?: unknown };
       const keywords = Array.isArray(body.keywords)
         ? body.keywords.filter((k): k is string => typeof k === 'string' && k.trim() !== '').map((k) => k.trim().slice(0, 30)).slice(0, 30)
         : DEFAULT_KEYWORDS;
-      const candidate: Device = { ...d, calendar: { url, allEvents: body.allEvents === true, keywords } };
-      let upcoming: PlannedWorkout[];
-      try {
-        upcoming = await loadPlanned(candidate, now, now + 7 * DAY_MS);
-      } catch (e) {
-        console.error('calendar test fetch', e);
-        return json(502, { error: 'calendar_unreachable' });
+      const allEvents = body.allEvents === true;
+      if (body.url !== undefined) {
+        // Secret iCal address (no Google sign-in).
+        const url = typeof body.url === 'string' ? body.url.trim() : '';
+        if (!isCalendarUrl(url)) return json(400, { error: 'bad_url' });
+        const candidate: Device = { ...d, calendar: { url, allEvents, keywords } };
+        delete candidate.google;
+        try {
+          await loadPlanned(env, candidate, Date.now(), Date.now() + DAY_MS);
+        } catch (e) {
+          console.error('calendar test fetch', e);
+          return json(502, { error: 'calendar_unreachable' });
+        }
+        if (d.google) await revoke(d.google.refreshToken);
+        await putDevice(env.STORE, candidate);
+        return json(200, await calendarStatus(env, candidate));
       }
-      await putDevice(env.STORE, candidate);
-      return json(200, { connected: true, allEvents: candidate.calendar!.allEvents, keywords, upcoming });
+      // Google: choose which calendar holds the workouts and how to recognise them.
+      if (!d.google) return json(400, { error: 'not_connected' });
+      const calendarId = typeof body.calendarId === 'string' ? body.calendarId : d.google.calendarId;
+      try {
+        const cals = await listCalendars(await googleToken(env, d));
+        if (!cals.some((c) => c.id === calendarId)) return json(400, { error: 'bad_calendar' });
+      } catch (e) {
+        return json(502, { error: e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable' });
+      }
+      d.google = { ...d.google, calendarId, allEvents, keywords };
+      await putDevice(env.STORE, d);
+      return json(200, await calendarStatus(env, d));
     }
-    if (req.method === 'GET') {
-      if (!d.calendar) return json(200, { connected: false, allEvents: false, keywords: DEFAULT_KEYWORDS, upcoming: [] });
-      const upcoming = await loadPlanned(d, now, now + 7 * DAY_MS).catch(() => null);
-      return json(200, { connected: true, allEvents: d.calendar.allEvents, keywords: d.calendar.keywords, upcoming, error: upcoming ? undefined : 'calendar_unreachable' });
+    if (req.method === 'GET') return json(200, await calendarStatus(env, d));
+  }
+
+  if (req.method === 'GET' && path === '/google/login') {
+    const id = url.searchParams.get('device');
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return page('Google-kirjautuminen ei ole käytössä', 'Palvelimelta puuttuvat Googlen tunnukset.');
+    if (!isDeviceId(id) || !(await getDevice(env.STORE, id))) return json(400, { error: 'bad_device' });
+    const state = crypto.randomUUID();
+    await env.STORE.put(`gstate:${state}`, id, { expirationTtl: 900 });
+    return Response.redirect(authorizeUrl(env, `${origin}/google/callback`, state), 302);
+  }
+
+  if (req.method === 'GET' && path === '/google/callback') {
+    const state = url.searchParams.get('state') ?? '';
+    const code = url.searchParams.get('code');
+    const id = await env.STORE.get(`gstate:${state}`);
+    if (!id) return page('Google-yhteys epäonnistui', 'Linkki on vanhentunut. Yritä uudelleen sovelluksen asetuksista.', '/settings');
+    await env.STORE.delete(`gstate:${state}`);
+    if (!code) return page('Google-yhteyttä ei luotu', 'Peruit kirjautumisen. Voit yrittää uudelleen asetuksista.', '/settings');
+    try {
+      const t = await exchangeGoogleCode(env, code, `${origin}/google/callback`);
+      const d = await getOrCreateDevice(env.STORE, id);
+      if (d.google) await revoke(d.google.refreshToken);
+      d.google = { refreshToken: t.refreshToken, calendarId: 'primary', allEvents: false, keywords: DEFAULT_KEYWORDS };
+      delete d.calendar;
+      await putDevice(env.STORE, d);
+      await env.STORE.put(`gtok:${id}`, t.accessToken, { expirationTtl: Math.max(60, t.expiresIn - 120) });
+    } catch (e) {
+      console.error('google callback', e);
+      const scope = e instanceof GoogleAuthError && e.message === 'scope_not_granted';
+      return page(
+        'Google-yhteys epäonnistui',
+        scope ? 'Salli kalenterin lukeminen, kun Google kysyy sitä, ja yritä uudelleen.' : 'Yritä uudelleen sovelluksen asetuksista.',
+        '/settings',
+      );
     }
+    return page('Google-kalenteri yhdistetty ✓', 'Valitse vielä sovelluksen asetuksista, missä kalenterissa treenisi ovat.', '/settings');
   }
 
   if (req.method === 'GET' && path === '/polar/login') {
@@ -248,7 +322,7 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     if (!isDeviceId(id) || !DATE.test(date)) return json(400, { error: 'bad_request' });
     const d = await getDevice(env.STORE, id);
     // A calendar problem must not hide the Polar data.
-    const planned = d ? await loadPlanned(d, ...dayRange(date)).catch((e) => (console.error('calendar', e), [])) : [];
+    const planned = d ? await loadPlanned(env, d, ...dayRange(date)).catch((e) => (console.error('calendar', e), [])) : [];
     if (!d?.polar) return json(200, { connected: false, energy: null, sleep: null, workouts: [], planned });
     const t = d.polar.token;
     try {
@@ -335,8 +409,8 @@ export async function deliverDue(env: Env, origin: string, now = Date.now()): Pr
       const d = await getDevice(env.STORE, k.name.slice(4));
       if (!d?.push) continue;
       // Calendar workouts get their snack reminder even if the app hasn't been opened today.
-      const fromCalendar = d.calendar
-        ? preWorkoutPushes(await loadPlanned(d, now, now + 3 * 60 * 60_000).catch(() => []), d.sent, now)
+      const fromCalendar = d.calendar || d.google
+        ? preWorkoutPushes(await loadPlanned(env, d, now, now + 3 * 60 * 60_000).catch(() => []), d.sent, now)
         : [];
       const scheduled = duePushes(d, now);
       const due = [...scheduled, ...fromCalendar.filter((c) => !scheduled.some((s) => s.key === c.key))];
@@ -357,9 +431,30 @@ export async function deliverDue(env: Env, origin: string, now = Date.now()): Pr
   return count;
 }
 
+async function calendarStatus(env: Env, d: Device) {
+  const now = Date.now();
+  const base = { googleAvailable: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) };
+  if (d.google) {
+    try {
+      const token = await googleToken(env, d);
+      const [calendars, upcoming] = await Promise.all([listCalendars(token), loadPlanned(env, d, now, now + 7 * DAY_MS)]);
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars, allEvents: d.google.allEvents, keywords: d.google.keywords, upcoming };
+    } catch (e) {
+      console.error('google status', e);
+      const error = e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable';
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars: [], allEvents: d.google.allEvents, keywords: d.google.keywords, upcoming: null, error };
+    }
+  }
+  if (d.calendar) {
+    const upcoming = await loadPlanned(env, d, now, now + 7 * DAY_MS).catch(() => null);
+    return { ...base, connected: true, source: 'ical', allEvents: d.calendar.allEvents, keywords: d.calendar.keywords, upcoming, error: upcoming ? undefined : 'calendar_unreachable' };
+  }
+  return { ...base, connected: false, source: null, allEvents: false, keywords: DEFAULT_KEYWORDS, upcoming: [] };
+}
+
 function page(title: string, text: string, href?: string): Response {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const html = `<!doctype html><html lang="fi"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<body style="font-family:system-ui;background:#0E1116;color:#F2F4F7;padding:32px"><h1>${esc(title)}</h1><p>${esc(text)}</p>${href ? `<p><a style="color:#E5002B" href="${href}">Avaa Polar Aurora</a></p>` : ''}</body></html>`;
+<body style="font-family:system-ui;background:#0E1116;color:#F2F4F7;padding:32px"><h1>${esc(title)}</h1><p>${esc(text)}</p>${href ? `<p><a style="color:#E5002B" href="${esc(href)}">Avaa Polar Aurora</a></p>` : ''}</body></html>`;
   return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }

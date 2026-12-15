@@ -19,6 +19,7 @@ namespace_id = "1001"
 # More secrets for the web app (Polar + Web Push):
 #   POLAR_CLIENT_ID, POLAR_CLIENT_SECRET – from admin.polaraccesslink.com
 #   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY  – from `node scripts/vapid.mjs`
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET – Google Cloud OAuth client (optional: enables "Kirjaudu Googlella")
 
 [vars]
 PUBLIC_URL = "https://polar-aurora-worker.valtteri-mantynen.workers.dev"

@@ -48,6 +48,11 @@ export function polarDay(localDate: string, now = Date.now()): Promise<PolarDay>
 
 export type CalendarStatus = {
   connected: boolean;
+  /** 'google' = signed in with Google, 'ical' = secret iCal address */
+  source: 'google' | 'ical' | null;
+  googleAvailable: boolean;
+  calendarId?: string;
+  calendars?: { id: string; name: string; primary: boolean }[];
   allEvents: boolean;
   keywords: string[];
   upcoming: PlannedWorkout[] | null;
@@ -61,12 +66,18 @@ export async function getCalendar(): Promise<CalendarStatus> {
 }
 
 /** Saves the calendar only if the Worker can read it; the error tells why not. */
-export async function saveCalendar(url: string, allEvents: boolean, keywords: string[]): Promise<CalendarStatus | { error: string }> {
-  const res = await api('/api/calendar', { method: 'POST', body: JSON.stringify({ url, allEvents, keywords }) });
+export async function saveCalendar(
+  choice: { url: string } | { calendarId: string },
+  allEvents: boolean,
+  keywords: string[],
+): Promise<CalendarStatus | { error: string }> {
+  const res = await api('/api/calendar', { method: 'POST', body: JSON.stringify({ ...choice, allEvents, keywords }) });
   const body = (await res.json().catch(() => ({ error: 'server' }))) as CalendarStatus | { error: string };
   cache.clear();
   return res.ok ? body : { error: 'error' in body && body.error ? body.error : 'server' };
 }
+
+export const googleLoginUrl = () => `/google/login?device=${deviceId()}`;
 
 export async function removeCalendar(): Promise<void> {
   await api('/api/calendar', { method: 'DELETE' });
