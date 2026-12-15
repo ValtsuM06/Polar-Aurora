@@ -1,0 +1,53 @@
+import { DayEnergy, Profile, Workout } from './types';
+
+export type Targets = {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  /** 'polar' when kcal comes from the watch, 'profile' when estimated from body weight */
+  source: 'polar' | 'profile';
+};
+
+// Sports-nutrition defaults (see design doc).
+const PROTEIN_REST_G_PER_KG = 1.6;
+const PROTEIN_TRAINING_G_PER_KG = 2.0;
+const CARBS_REST_G_PER_KG = 5;
+const CARBS_MODERATE_G_PER_KG = 7;
+const CARBS_HEAVY_G_PER_KG = 9;
+const HEAVY_TRAINING_MIN = 90;
+const FAT_MIN_G_PER_KG = 0.8;
+const FALLBACK_KCAL_PER_KG = 33;
+/** Rough resting expenditure used to project the rest of the day (≈ 1 kcal/kg/h). */
+const RESTING_KCAL_PER_KG_PER_DAY = 24;
+
+export function trainingMinutes(workouts: Workout[]): number {
+  return workouts.reduce((sum, w) => sum + Math.max(0, Date.parse(w.end) - Date.parse(w.start)) / 60_000, 0);
+}
+
+/**
+ * @param dayFractionLeft share of the local day still ahead (0–1). Polar data is "burned so far",
+ * so the rest of the day's resting burn is projected on top; never below the profile estimate.
+ */
+export function computeTargets(p: Profile, energy: DayEnergy, workouts: Workout[], dayFractionLeft = 0): Targets {
+  const minutes = trainingMinutes(workouts);
+  const trained = workouts.length > 0;
+
+  const proteinG = Math.round(p.weightKg * (trained ? PROTEIN_TRAINING_G_PER_KG : PROTEIN_REST_G_PER_KG));
+  const carbsPerKg = !trained
+    ? CARBS_REST_G_PER_KG
+    : minutes > HEAVY_TRAINING_MIN
+      ? CARBS_HEAVY_G_PER_KG
+      : CARBS_MODERATE_G_PER_KG;
+  const carbsG = Math.round(p.weightKg * carbsPerKg);
+
+  const source = energy ? 'polar' : 'profile';
+  const fallback = p.weightKg * FALLBACK_KCAL_PER_KG;
+  const projected = energy ? energy.totalKcal + p.weightKg * RESTING_KCAL_PER_KG_PER_DAY * dayFractionLeft : 0;
+  const kcal = Math.round(energy ? Math.max(projected, fallback) : fallback);
+
+  const fatFromRemainder = (kcal - proteinG * 4 - carbsG * 4) / 9;
+  const fatG = Math.round(Math.max(p.weightKg * FAT_MIN_G_PER_KG, fatFromRemainder));
+
+  return { kcal, proteinG, carbsG, fatG, source };
+}
