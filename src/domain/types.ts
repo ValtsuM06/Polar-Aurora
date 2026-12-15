@@ -1,0 +1,57 @@
+export type Macros = { kcal: number; proteinG: number; carbsG: number; fatG: number };
+
+/** A photo-based estimate: always carries a kcal range, never shown as exact. */
+export type Estimate = Macros & { kcalLow: number; kcalHigh: number };
+
+export type Confidence = 'high' | 'medium' | 'low';
+
+export type FoodItem = { name: string; grams: number; macros: Macros; confidence: Confidence };
+
+export type Meal = {
+  id: string;
+  /** ISO timestamp */
+  eatenAt: string;
+  /** YYYY-MM-DD in the user's local time zone */
+  localDate: string;
+  items: FoodItem[];
+  total: Estimate;
+  photoUri?: string;
+};
+
+/** Polar expenditure for one local day, or null when Polar Flow has not synced yet. */
+export type DayEnergy = { localDate: string; activeKcal: number; totalKcal: number } | null;
+
+/** Last night's sleep, attributed to the local date it ended on, or null when none was recorded. */
+export type Sleep = {
+  endLocalDate: string;
+  start: string;
+  end: string;
+  totalMin: number;
+  deepMin: number;
+  remMin: number;
+  lightMin: number;
+  awakeMin: number;
+} | null;
+
+export type Workout = { start: string; end: string; kcal: number; sport: string };
+
+export type Profile = {
+  weightKg: number;
+  sport: string;
+  /** "HH:MM" local times */
+  usualTrainingTimes: string[];
+};
+
+export const ZERO_MACROS: Macros = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+
+export function sumMacros(items: FoodItem[]): Macros {
+  return items.reduce<Macros>(
+    (acc, { macros: m }) => ({
+      kcal: acc.kcal + m.kcal,
+      proteinG: acc.proteinG + m.proteinG,
+      carbsG: acc.carbsG + m.carbsG,
+      fatG: acc.fatG + m.fatG,
+    }),
+    { ...ZERO_MACROS },
+  );
+}
