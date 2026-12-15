@@ -1,8 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handle, Env } from '../src/index';
 import { FoodAnalysis } from '../src/schema';
+import { memoryKV } from './kvMock';
 
-const env: Env = { ANTHROPIC_API_KEY: 'k', APP_TOKEN: 'secret' };
+const env: Env = {
+  ANTHROPIC_API_KEY: 'k',
+  APP_TOKEN: 'secret',
+  STORE: memoryKV(),
+  POLAR_CLIENT_ID: 'cid',
+  POLAR_CLIENT_SECRET: 'csecret',
+  VAPID_PUBLIC_KEY: 'vpub',
+  VAPID_PRIVATE_KEY: 'vpriv',
+};
 const analysis: FoodAnalysis = {
   notFood: false,
   items: [{ name: 'Lohi', grams: 150, kcal: 300, proteinG: 30, carbsG: 0, fatG: 20, confidence: 'high' }],

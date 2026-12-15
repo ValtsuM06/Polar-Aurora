@@ -1,0 +1,195 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deliverDue, Env, handle } from '../src/api';
+import { verifySignature } from '../src/polar';
+import { duePushes } from '../src/push';
+import { recoveryPush } from '../src/recovery';
+import { Device, getDevice, putDevice } from '../src/store';
+import { memoryKV } from './kvMock';
+
+const ID = '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+const BASE = 'https://w.example';
+const mkEnv = (): Env => ({
+  ANTHROPIC_API_KEY: 'k',
+  APP_TOKEN: 'secret',
+  STORE: memoryKV(),
+  POLAR_CLIENT_ID: 'cid',
+  POLAR_CLIENT_SECRET: 'csecret',
+  VAPID_PUBLIC_KEY: 'vpub',
+  VAPID_PRIVATE_KEY: 'vpriv',
+});
+const noAnalyze = vi.fn();
+const call = (env: Env, path: string, init: RequestInit & { device?: string } = {}) =>
+  handle(
+    new Request(`${BASE}${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', ...(init.device ? { 'x-device-id': init.device } : {}) },
+    }),
+    env,
+    noAnalyze,
+  );
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('device registration', () => {
+  it('rejects a malformed device id', async () => {
+    expect((await call(mkEnv(), '/api/device', { method: 'POST', device: 'abc', body: '{}' })).status).toBe(400);
+  });
+
+  it('creates the device, stores the profile and returns the VAPID key', async () => {
+    const env = mkEnv();
+    const profile = { weightKg: 72, sport: 'juoksu', usualTrainingTimes: ['17:00'] };
+    const res = await call(env, '/api/device', { method: 'POST', device: ID, body: JSON.stringify({ profile }) });
+    expect(await res.json()).toEqual({ polarConnected: false, pushEnabled: false, vapidPublicKey: 'vpub' });
+    expect((await getDevice(env.STORE, ID))?.profile).toEqual(profile);
+  });
+});
+
+describe('POST /api/analyze', () => {
+  it('needs a registered device', async () => {
+    const env = mkEnv();
+    const body = JSON.stringify({ imageBase64: 'aGVsbG8=', mediaType: 'image/jpeg' });
+    expect((await call(env, '/api/analyze', { method: 'POST', device: ID, body })).status).toBe(401);
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    const analyze = async () => ({ notFood: true, items: [], kcalLow: 0, kcalHigh: 0 });
+    const res = await handle(
+      new Request(`${BASE}/api/analyze`, { method: 'POST', headers: { 'x-device-id': ID }, body }),
+      env,
+      analyze,
+    );
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('Polar login', () => {
+  it('redirects to Polar with a stored state', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    const res = await call(env, `/polar/login?device=${ID}`);
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe('https://flow.polar.com/oauth2/authorization');
+    expect(loc.searchParams.get('redirect_uri')).toBe(`${BASE}/polar/callback`);
+    expect(await env.STORE.get(`state:${loc.searchParams.get('state')}`)).toBe(ID);
+  });
+
+  it('callback with an unknown state shows an error page and calls nothing', async () => {
+    const f = vi.fn();
+    vi.stubGlobal('fetch', f);
+    const res = await call(mkEnv(), '/polar/callback?state=nope&code=x');
+    expect(await res.text()).toContain('epäonnistui');
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('callback links the Polar user to the device', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    await env.STORE.put('state:s1', ID);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('oauth2/token')) return Response.json({ access_token: 'tok', x_user_id: 42 });
+        if (url.endsWith('/v3/users')) return new Response(null, { status: 409 });
+        if (url.endsWith('/v3/webhooks')) return Response.json({ data: { signature_secret_key: 'whsec' } }, { status: 201 });
+        return new Response(null, { status: 500 });
+      }),
+    );
+    const res = await call(env, '/polar/callback?state=s1&code=c');
+    expect(await res.text()).toContain('Polar yhdistetty');
+    expect((await getDevice(env.STORE, ID))?.polar).toEqual({ userId: 42, token: 'tok' });
+    expect(await env.STORE.get('pu:42')).toBe(ID);
+    expect(await env.STORE.get('webhook:secret')).toBe('whsec');
+    expect(await env.STORE.get('state:s1')).toBeNull();
+  });
+});
+
+describe('GET /api/polar/day', () => {
+  it('reports not connected without a Polar link', async () => {
+    const res = await call(mkEnv(), '/api/polar/day?date=2026-12-15', { device: ID });
+    expect(await res.json()).toEqual({ connected: false, energy: null, sleep: null, workouts: [] });
+  });
+
+  it('rejects a bad date', async () => {
+    expect((await call(mkEnv(), '/api/polar/day?date=15.12.', { device: ID })).status).toBe(400);
+  });
+});
+
+describe('push schedule', () => {
+  it('keeps at most 12 valid items and trims text', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: ['a'] });
+    const items = [
+      { key: 'bad', at: 'not a date', title: 't', body: 'b' },
+      ...Array.from({ length: 15 }, (_, i) => ({ key: `k${i}`, at: '2026-12-15T10:00:00Z', title: 'x'.repeat(200), body: 'b' })),
+    ];
+    const res = await call(env, '/api/push/schedule', { method: 'POST', device: ID, body: JSON.stringify({ items }) });
+    expect(await res.json()).toEqual({ ok: true, sent: ['a'] });
+    const d = (await getDevice(env.STORE, ID))!;
+    expect(d.schedule).toHaveLength(12);
+    expect(d.schedule[0].key).toBe('k0');
+    expect(d.schedule[0].title).toHaveLength(80);
+  });
+
+  it('rejects a non-https subscription', async () => {
+    const body = JSON.stringify({ subscription: { endpoint: 'http://x', keys: { p256dh: 'a', auth: 'b' } } });
+    expect((await call(mkEnv(), '/api/push/subscribe', { method: 'POST', device: ID, body })).status).toBe(400);
+  });
+});
+
+describe('duePushes', () => {
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const d: Device = {
+    id: ID,
+    sent: ['done'],
+    schedule: [
+      { key: 'due', at: '2026-12-15T11:50:00Z', title: '', body: '' },
+      { key: 'done', at: '2026-12-15T11:55:00Z', title: '', body: '' },
+      { key: 'stale', at: '2026-12-15T11:00:00Z', title: '', body: '' },
+      { key: 'future', at: '2026-12-15T12:10:00Z', title: '', body: '' },
+    ],
+  };
+  it('returns only due, recent, unsent items', () => {
+    expect(duePushes(d, now).map((s) => s.key)).toEqual(['due']);
+  });
+  it('deliverDue skips devices without a subscription', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, d);
+    expect(await deliverDue(env, BASE, now)).toBe(0);
+  });
+});
+
+describe('webhook', () => {
+  async function sign(secret: string, body: string) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  it('verifySignature accepts the right HMAC and rejects others', async () => {
+    const sig = await sign('s', 'body');
+    expect(await verifySignature('s', 'body', sig)).toBe(true);
+    expect(await verifySignature('s', 'body2', sig)).toBe(false);
+    expect(await verifySignature('s', 'body', null)).toBe(false);
+  });
+
+  it('answers PING and refuses unsigned events', async () => {
+    const env = mkEnv();
+    const ping = handle(new Request(`${BASE}/polar/webhook`, { method: 'POST', headers: { 'polar-webhook-event': 'PING' }, body: '{}' }), env, noAnalyze);
+    expect((await ping).status).toBe(200);
+    await env.STORE.put('webhook:secret', 's');
+    const ev = handle(
+      new Request(`${BASE}/polar/webhook`, { method: 'POST', headers: { 'polar-webhook-event': 'EXERCISE', 'polar-webhook-signature': '00' }, body: '{}' }),
+      env,
+      noAnalyze,
+    );
+    expect((await ev).status).toBe(401);
+  });
+});
+
+describe('recoveryPush', () => {
+  it('scales to body weight and uses the same key as the app', () => {
+    const m = recoveryPush({ start: '2026-12-15T16:00:00Z', end: '2026-12-15T17:00:00Z', kcal: 500, sport: 'RUNNING' }, 70);
+    expect(m.key).toBe('recovery:2026-12-15T17:00:00Z');
+    expect(m.body).toContain('~21 g');
+    expect(m.body).toContain('~70 g');
+  });
+});
