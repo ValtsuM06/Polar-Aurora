@@ -44,11 +44,24 @@ export type Workout = { start: string; end: string; kcal: number; sport: string 
 /** A workout planned in the user's calendar (not yet done). */
 export type PlannedWorkout = { start: string; end: string; title: string };
 
+/** The user's own adjustments to the daily targets. Missing fields = automatic. */
+export type TargetSettings = {
+  /** 'auto' = from Polar/body weight, adjusted by adjustPct; 'fixed' = kcal exactly */
+  kcalMode: 'auto' | 'fixed';
+  kcal?: number;
+  /** -30 … +30, e.g. -10 for a mild deficit */
+  adjustPct?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+};
+
 export type Profile = {
   weightKg: number;
   sport: string;
   /** "HH:MM" local times */
   usualTrainingTimes: string[];
+  targets?: TargetSettings;
 };
 
 export const ZERO_MACROS: Macros = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };

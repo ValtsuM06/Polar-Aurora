@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Linking, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { parseTrainingTimes } from '../data/profileRepo';
 import { PermissionState } from '../health';
+import { TargetSettings } from '../domain/types';
 import { ensureHealthPermission, getRepos } from '../state/services';
 import { Button } from '../ui/components';
 import { colors, fmtTime, ui } from '../ui/theme';
@@ -24,6 +25,11 @@ const CAL_ERRORS: Record<string, string> = {
   google_reauth: 'Google-yhteys on vanhentunut. Kirjaudu Googlella uudelleen.',
   not_connected: 'Kirjaudu ensin Googlella.',
 };
+
+const GOOGLE_CALENDAR_WEB = 'https://calendar.google.com/calendar/r';
+const GOOGLE_CALENDAR_SETTINGS = 'https://calendar.google.com/calendar/r/settings';
+const openCalendarWeb = () => Linking.openURL(GOOGLE_CALENDAR_WEB);
+const openCalendarSettings = () => Linking.openURL(GOOGLE_CALENDAR_SETTINGS);
 
 /**
  * Google and Polar sign-in open in Safari's in-app browser on top of the Home Screen app.
@@ -128,6 +134,7 @@ function WebCalendarCard() {
   return (
     <View style={ui.card}>
       <Text style={ui.h2}>Google-kalenteri</Text>
+      <Button secondary title="Avaa Google-kalenteri verkossa ↗" onPress={openCalendarWeb} />
       {!status ? (
         <Text style={ui.muted}>…</Text>
       ) : status.source === 'google' ? (
@@ -170,8 +177,9 @@ function WebCalendarCard() {
           ) : (
             <>
               <Text style={ui.muted}>
-                Hae osoite tietokoneella: Google Kalenteri › Asetukset › valitse kalenteri › Integroi kalenteri › Salainen osoite iCal-muodossa. Älä jaa osoitetta muille.
+                Avaa Google-kalenterin asetukset alla olevasta painikkeesta (puhelimessa Safarin aA › Pyydä työpöytäsivusto). Valitse vasemmalta kalenteri › Integroi kalenteri ja kopioi Salainen osoite iCal-muodossa. Älä jaa osoitetta muille.
               </Text>
+              <Button secondary title="Avaa Google-kalenterin asetukset ↗" onPress={openCalendarSettings} />
               <TextInput
                 style={ui.input}
                 placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
@@ -234,6 +242,135 @@ const PERMISSION_TEXT: Record<PermissionState, string> = {
   unavailable: 'Ei käytettävissä tällä laitteella',
 };
 
+const ADJUSTMENTS = [-20, -10, 0, 10, 20];
+
+/** Parses an optional whole number in [min, max]; '' = automatic (undefined), anything else invalid = null. */
+function optionalNumber(text: string, min: number, max: number): number | undefined | null {
+  const t = text.trim().replace(',', '.');
+  if (t === '') return undefined;
+  const n = Math.round(Number(t));
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+/** The user's own daily targets: adjust or fix kcal, and optionally fix macros in grams. */
+function TargetsCard() {
+  const [mode, setMode] = useState<TargetSettings['kcalMode']>('auto');
+  const [adjust, setAdjust] = useState(0);
+  const [kcal, setKcal] = useState('');
+  const [protein, setProtein] = useState('');
+  const [carbs, setCarbs] = useState('');
+  const [fat, setFat] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const t = (await (await getRepos()).profile.getProfile()).targets;
+      if (!t) return;
+      setMode(t.kcalMode);
+      setAdjust(t.adjustPct ?? 0);
+      setKcal(t.kcal !== undefined ? String(t.kcal) : '');
+      setProtein(t.proteinG !== undefined ? String(t.proteinG) : '');
+      setCarbs(t.carbsG !== undefined ? String(t.carbsG) : '');
+      setFat(t.fatG !== undefined ? String(t.fatG) : '');
+    })();
+  }, []);
+
+  const kcalN = optionalNumber(kcal, 1000, 8000);
+  const proteinN = optionalNumber(protein, 0, 500);
+  const carbsN = optionalNumber(carbs, 0, 1500);
+  const fatN = optionalNumber(fat, 0, 400);
+  const kcalOk = mode === 'auto' || typeof kcalN === 'number';
+  const valid = kcalOk && proteinN !== null && carbsN !== null && fatN !== null;
+  const edit = (set: (v: string) => void) => (v: string) => (set(v), setSaved(false));
+
+  const save = async () => {
+    const { profile } = await getRepos();
+    const current = await profile.getProfile();
+    const targets: TargetSettings = { kcalMode: mode };
+    if (mode === 'fixed') targets.kcal = kcalN as number;
+    else if (adjust !== 0) targets.adjustPct = adjust;
+    if (typeof proteinN === 'number') targets.proteinG = proteinN;
+    if (typeof carbsN === 'number') targets.carbsG = carbsN;
+    if (typeof fatN === 'number') targets.fatG = fatN;
+    await profile.saveProfile({ ...current, targets });
+    setSaved(true);
+  };
+
+  const reset = async () => {
+    const { profile } = await getRepos();
+    const { targets: _t, ...rest } = await profile.getProfile();
+    await profile.saveProfile(rest);
+    setMode('auto');
+    setAdjust(0);
+    setKcal('');
+    setProtein('');
+    setCarbs('');
+    setFat('');
+    setSaved(true);
+  };
+
+  const field = (label: string, value: string, set: (v: string) => void, bad: boolean) => (
+    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <Text style={ui.muted}>{label}</Text>
+      <TextInput
+        style={[ui.input, { minWidth: 0 }, bad && { borderColor: colors.warn }]}
+        keyboardType="number-pad"
+        placeholder="auto"
+        placeholderTextColor={colors.muted}
+        value={value}
+        onChangeText={edit(set)}
+      />
+    </View>
+  );
+
+  return (
+    <View style={ui.card}>
+      <Text style={ui.h2}>Päivän tavoitteet</Text>
+      <View style={ui.row}>
+        <View style={{ flex: 1 }}>
+          <Button secondary={mode !== 'auto'} title="Automaattinen" onPress={() => (setMode('auto'), setSaved(false))} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button secondary={mode !== 'fixed'} title="Oma kcal" onPress={() => (setMode('fixed'), setSaved(false))} />
+        </View>
+      </View>
+      {mode === 'auto' ? (
+        <>
+          <Text style={ui.muted}>Polarin kulutuksesta laskettu tavoite. Voit säätää sitä, esimerkiksi −10 % kevyeen painonpudotukseen.</Text>
+          <View style={ui.row}>
+            {ADJUSTMENTS.map((a) => (
+              <View key={a} style={{ flex: 1 }}>
+                <Button secondary={adjust !== a} title={a === 0 ? '±0' : `${a > 0 ? '+' : '−'}${Math.abs(a)} %`} onPress={() => (setAdjust(a), setSaved(false))} />
+              </View>
+            ))}
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={ui.muted}>Kiinteä päivätavoite kilokaloreina (1000–8000). Se ei muutu kulutuksen mukaan.</Text>
+          <TextInput
+            style={[ui.input, kcal !== '' && !kcalOk && { borderColor: colors.warn }]}
+            keyboardType="number-pad"
+            placeholder="esim. 2600"
+            placeholderTextColor={colors.muted}
+            value={kcal}
+            onChangeText={edit(setKcal)}
+          />
+        </>
+      )}
+      <Text style={ui.muted}>Makrot grammoina. Jätä tyhjäksi, niin ne lasketaan automaattisesti treenin ja painon mukaan.</Text>
+      <View style={ui.row}>
+        {field('Proteiini g', protein, setProtein, proteinN === null)}
+        {field('Hiilarit g', carbs, setCarbs, carbsN === null)}
+        {field('Rasva g', fat, setFat, fatN === null)}
+      </View>
+      {!valid && <Text style={[ui.muted, { color: colors.warn }]}>Tarkista punaisella merkityt kentät.</Text>}
+      <Button title={saved ? 'Tallennettu ✓' : 'Tallenna tavoitteet'} onPress={save} disabled={!valid} />
+      <Button secondary title="Palauta automaattiset" onPress={reset} />
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const [weight, setWeight] = useState('');
   const [sport, setSport] = useState('');
@@ -258,7 +395,9 @@ export default function SettingsScreen() {
   const save = async () => {
     const { profile } = await getRepos();
     const usualTrainingTimes = parseTrainingTimes(times);
-    await profile.saveProfile({ weightKg, sport: sport.trim(), usualTrainingTimes });
+    // Keep the target settings saved from their own card.
+    const current = await profile.getProfile();
+    await profile.saveProfile({ ...current, weightKg, sport: sport.trim(), usualTrainingTimes });
     setTimes(usualTrainingTimes.join(', '));
     setSaved(true);
   };
@@ -276,6 +415,8 @@ export default function SettingsScreen() {
         <Text style={ui.muted}>Näiden perusteella sovellus muistuttaa välipalasta ennen treeniä.</Text>
         <Button title={saved ? 'Tallennettu ✓' : 'Tallenna'} onPress={save} disabled={!valid} />
       </View>
+
+      <TargetsCard />
 
       {Platform.OS === 'web' ? (
         <>

@@ -76,7 +76,9 @@ export default function TodayScreen() {
       )}
 
       <View style={ui.card}>
-        <Text style={ui.muted}>Syöty / {energy ? 'päivän kulutusennuste (Polar)' : 'tavoite'}</Text>
+        <Text style={ui.muted}>
+          Syöty / {targets.source === 'custom' ? 'oma tavoite' : energy ? 'päivän kulutusennuste (Polar)' : 'tavoite'}
+        </Text>
         <Text style={ui.big}>
           {fmtKcal(eaten.kcal)} / {fmtKcal(targets.kcal)}
         </Text>

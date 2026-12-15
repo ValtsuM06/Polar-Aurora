@@ -5,8 +5,8 @@ export type Targets = {
   proteinG: number;
   carbsG: number;
   fatG: number;
-  /** 'polar' when kcal comes from the watch, 'profile' when estimated from body weight */
-  source: 'polar' | 'profile';
+  /** 'polar' when kcal comes from the watch, 'profile' when estimated from body weight, 'custom' when set by the user */
+  source: 'polar' | 'profile' | 'custom';
 };
 
 // Sports-nutrition defaults (see design doc).
@@ -20,6 +20,8 @@ const FAT_MIN_G_PER_KG = 0.8;
 const FALLBACK_KCAL_PER_KG = 33;
 /** Rough resting expenditure used to project the rest of the day (≈ 1 kcal/kg/h). */
 const RESTING_KCAL_PER_KG_PER_DAY = 24;
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 export function trainingMinutes(workouts: { start: string; end: string }[]): number {
   return workouts.reduce((sum, w) => sum + Math.max(0, Date.parse(w.end) - Date.parse(w.start)) / 60_000, 0);
@@ -48,13 +50,26 @@ export function computeTargets(
       : CARBS_MODERATE_G_PER_KG;
   const carbsG = Math.round(p.weightKg * carbsPerKg);
 
-  const source = energy ? 'polar' : 'profile';
   const fallback = p.weightKg * FALLBACK_KCAL_PER_KG;
   const projected = energy ? energy.totalKcal + p.weightKg * RESTING_KCAL_PER_KG_PER_DAY * dayFractionLeft : 0;
-  const kcal = Math.round(energy ? Math.max(projected, fallback) : fallback);
+  const autoKcal = energy ? Math.max(projected, fallback) : fallback;
 
-  const fatFromRemainder = (kcal - proteinG * 4 - carbsG * 4) / 9;
-  const fatG = Math.round(Math.max(p.weightKg * FAT_MIN_G_PER_KG, fatFromRemainder));
+  // The user's own settings win over the automatic values.
+  const s = p.targets;
+  const fixed = s?.kcalMode === 'fixed' && s.kcal !== undefined;
+  const adjust = 1 + clamp(s?.adjustPct ?? 0, -30, 30) / 100;
+  const kcal = Math.round(fixed ? s!.kcal! : autoKcal * adjust);
+  const protein = s?.proteinG ?? proteinG;
+  const fatFloor = s?.fatG ?? p.weightKg * FAT_MIN_G_PER_KG;
+  // With a user-set kcal, automatic carbs shrink to fit it instead of overshooting the total.
+  const kcalSetByUser = fixed || (s?.adjustPct ?? 0) !== 0;
+  const carbsRoom = Math.max(0, Math.round((kcal - protein * 4 - fatFloor * 9) / 4));
+  const carbs = s?.carbsG ?? (kcalSetByUser ? Math.min(carbsG, carbsRoom) : carbsG);
 
-  return { kcal, proteinG, carbsG, fatG, source };
+  const fatFromRemainder = (kcal - protein * 4 - carbs * 4) / 9;
+  const fatG = s?.fatG ?? Math.round(Math.max(p.weightKg * FAT_MIN_G_PER_KG, fatFromRemainder));
+
+  const custom = fixed || (s?.adjustPct ?? 0) !== 0 || s?.proteinG !== undefined || s?.carbsG !== undefined || s?.fatG !== undefined;
+  const source = custom ? 'custom' : energy ? 'polar' : 'profile';
+  return { kcal, proteinG: protein, carbsG: carbs, fatG, source };
 }

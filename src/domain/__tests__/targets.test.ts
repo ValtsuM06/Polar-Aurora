@@ -54,3 +54,37 @@ describe('computeTargets', () => {
     expect(t.fatG).toBe(239);
   });
 });
+
+describe('computeTargets with the user\'s own targets', () => {
+  const energy = { localDate: '2026-12-15', activeKcal: 800, totalKcal: 2800 };
+  it('adjusts the automatic kcal by a percentage', () => {
+    const t = computeTargets({ ...profile, targets: { kcalMode: 'auto', adjustPct: -10 } }, energy, []);
+    expect(t.kcal).toBe(2520);
+    expect(t.source).toBe('custom');
+  });
+
+  it('clamps the adjustment to ±30 %', () => {
+    expect(computeTargets({ ...profile, targets: { kcalMode: 'auto', adjustPct: -80 } }, energy, []).kcal).toBe(1960);
+  });
+
+  it('uses a fixed kcal target and the user\'s macros', () => {
+    const t = computeTargets({ ...profile, targets: { kcalMode: 'fixed', kcal: 2500, proteinG: 160, carbsG: 300 } }, energy, []);
+    expect(t).toMatchObject({ kcal: 2500, proteinG: 160, carbsG: 300, source: 'custom' });
+    expect(t.fatG).toBe(Math.round((2500 - 160 * 4 - 300 * 4) / 9));
+  });
+
+  it('shrinks automatic carbs to fit a fixed kcal so the total is not exceeded', () => {
+    const planned = [{ start: '2026-12-15T15:00:00Z', end: '2026-12-15T17:00:00Z', title: 'Pitkä' }];
+    const t = computeTargets({ ...profile, targets: { kcalMode: 'fixed', kcal: 2500, proteinG: 160 } }, energy, [], 0, planned);
+    expect(t.proteinG * 4 + t.carbsG * 4 + t.fatG * 9).toBeLessThanOrEqual(2510);
+    expect(t.fatG).toBe(56);
+  });
+
+  it('keeps a fixed fat target as given', () => {
+    expect(computeTargets({ ...profile, targets: { kcalMode: 'auto', fatG: 70 } }, energy, []).fatG).toBe(70);
+  });
+
+  it('stays automatic without settings', () => {
+    expect(computeTargets({ ...profile, targets: { kcalMode: 'auto' } }, energy, []).source).toBe('polar');
+  });
+});
