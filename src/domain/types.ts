@@ -41,6 +41,9 @@ export type Sleep = {
 
 export type Workout = { start: string; end: string; kcal: number; sport: string };
 
+/** A workout planned in the user's calendar (not yet done). */
+export type PlannedWorkout = { start: string; end: string; title: string };
+
 export type Profile = {
   weightKg: number;
   sport: string;

@@ -8,6 +8,8 @@ export type Device = {
   profile?: Profile;
   polar?: { userId: number; token: string };
   push?: PushSubscription;
+  /** secret iCal address of the user's training calendar (read-only) */
+  calendar?: { url: string; allEvents: boolean; keywords: string[] };
   schedule: ScheduledPush[];
   /** keys already delivered, newest last (capped) */
   sent: string[];

@@ -1,4 +1,4 @@
-import { DayEnergy, Profile, Sleep, Workout } from '../domain/types';
+import { DayEnergy, PlannedWorkout, Profile, Sleep, Workout } from '../domain/types';
 
 /** The web app talks to its own Worker (same origin). A random id in localStorage identifies this phone. */
 const ID_KEY = 'device-id';
@@ -19,7 +19,7 @@ export function api(path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
-export type DeviceStatus = { polarConnected: boolean; pushEnabled: boolean; vapidPublicKey: string };
+export type DeviceStatus = { polarConnected: boolean; pushEnabled: boolean; calendarConnected?: boolean; vapidPublicKey: string };
 
 /** Registers this phone (and its profile) with the Worker. */
 export async function registerDevice(profile?: Profile): Promise<DeviceStatus> {
@@ -30,7 +30,7 @@ export async function registerDevice(profile?: Profile): Promise<DeviceStatus> {
 
 export const polarLoginUrl = () => `/polar/login?device=${deviceId()}`;
 
-export type PolarDay = { connected: boolean; energy: DayEnergy; sleep: Sleep; workouts: Workout[] };
+export type PolarDay = { connected: boolean; energy: DayEnergy; sleep: Sleep; workouts: Workout[]; planned?: PlannedWorkout[] };
 
 const cache = new Map<string, { at: number; p: Promise<PolarDay> }>();
 /** One request per date per minute: the three health reads share it. */
@@ -44,4 +44,31 @@ export function polarDay(localDate: string, now = Date.now()): Promise<PolarDay>
   p.catch(() => cache.delete(localDate));
   cache.set(localDate, { at: now, p });
   return p;
+}
+
+export type CalendarStatus = {
+  connected: boolean;
+  allEvents: boolean;
+  keywords: string[];
+  upcoming: PlannedWorkout[] | null;
+  error?: string;
+};
+
+export async function getCalendar(): Promise<CalendarStatus> {
+  const res = await api('/api/calendar');
+  if (!res.ok) throw new Error(`calendar ${res.status}`);
+  return (await res.json()) as CalendarStatus;
+}
+
+/** Saves the calendar only if the Worker can read it; the error tells why not. */
+export async function saveCalendar(url: string, allEvents: boolean, keywords: string[]): Promise<CalendarStatus | { error: string }> {
+  const res = await api('/api/calendar', { method: 'POST', body: JSON.stringify({ url, allEvents, keywords }) });
+  const body = (await res.json().catch(() => ({ error: 'server' }))) as CalendarStatus | { error: string };
+  cache.clear();
+  return res.ok ? body : { error: 'error' in body && body.error ? body.error : 'server' };
+}
+
+export async function removeCalendar(): Promise<void> {
+  await api('/api/calendar', { method: 'DELETE' });
+  cache.clear();
 }

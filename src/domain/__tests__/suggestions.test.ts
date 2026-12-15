@@ -78,6 +78,31 @@ describe('suggest', () => {
     expect(pre?.at).toBe('2026-12-15T10:30:00.000Z');
   });
 
+  it('uses calendar workouts instead of usual training times', () => {
+    const out = suggest(
+      base({
+        profile: { ...profile, usualTrainingTimes: ['14:00'] },
+        meals: [meal('2026-12-15T07:00:00Z')],
+        // 14:45 local today
+        planned: [{ start: '2026-12-15T12:45:00Z', end: '2026-12-15T13:45:00Z', title: 'Sali' }],
+      }),
+    );
+    const pre = out.filter((s) => s.kind === 'pre_workout');
+    expect(pre.map((s) => s.key)).toEqual(['pre_workout:2026-12-15:14:45']);
+    expect(pre[0].at).toBe('2026-12-15T11:15:00.000Z');
+  });
+
+  it('ignores calendar workouts on other days', () => {
+    const out = suggest(
+      base({
+        profile: { ...profile, usualTrainingTimes: ['14:00'] },
+        meals: [meal('2026-12-15T07:00:00Z')],
+        planned: [{ start: '2026-12-16T13:30:00Z', end: '2026-12-16T14:30:00Z', title: 'Sali' }],
+      }),
+    );
+    expect(out.filter((s) => s.kind === 'pre_workout').map((s) => s.key)).toEqual(['pre_workout:2026-12-15:14:00']);
+  });
+
   it('skips the pre-workout snack if eaten within 2 h', () => {
     const k = kinds(base({ profile: { ...profile, usualTrainingTimes: ['14:00'] } }));
     expect(k).not.toContain('pre_workout');

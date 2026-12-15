@@ -1,6 +1,6 @@
 import { Targets } from './targets';
 import { addMinutes, localParts, minutesBetween, parseHHMM } from './time';
-import { Meal, Profile, Sleep, Workout } from './types';
+import { Meal, PlannedWorkout, Profile, Sleep, Workout } from './types';
 
 export type SuggestionKind = 'pre_workout' | 'recovery' | 'snack' | 'sleep_adjust' | 'remaining';
 
@@ -22,6 +22,8 @@ export type SuggestInput = {
   meals: Meal[];
   workouts: Workout[];
   sleep: Sleep;
+  /** today's calendar workouts; when present they replace the usual training times */
+  planned?: PlannedWorkout[];
 };
 
 // Rule thresholds (see design doc).
@@ -50,7 +52,7 @@ function lastMealAt(meals: Meal[], before: string): string | null {
 }
 
 export function suggest(input: SuggestInput): Suggestion[] {
-  const { now, profile, targets, meals, workouts, sleep } = input;
+  const { now, profile, targets, meals, workouts, sleep, planned = [] } = input;
   const local = localParts(now);
   const todayMeals = meals.filter((m) => m.localDate === local.date);
   const lastMeal = lastMealAt(meals, now);
@@ -75,8 +77,10 @@ export function suggest(input: SuggestInput): Suggestion[] {
     });
   }
 
-  // Pre-workout snack before usual training time today.
-  for (const hhmm of profile.usualTrainingTimes) {
+  // Pre-workout snack before today's calendar workouts, or the usual training times without a calendar plan.
+  const plannedToday = planned.filter((w) => localParts(w.start).date === local.date).map((w) => localParts(w.start).hhmm);
+  const trainingTimes = plannedToday.length > 0 ? [...new Set(plannedToday)] : profile.usualTrainingTimes;
+  for (const hhmm of trainingTimes) {
     const ahead = parseHHMM(hhmm) - local.minutesOfDay;
     if (ahead < PRE_WORKOUT_MIN_AHEAD || ahead > PRE_WORKOUT_MAX_AHEAD) continue;
     if (minutesSinceMeal <= PRE_WORKOUT_RECENT_MEAL_MIN) continue;

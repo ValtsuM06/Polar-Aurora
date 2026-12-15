@@ -36,6 +36,13 @@ describe('computeTargets', () => {
     expect(t.carbsG).toBe(630);
   });
 
+  it('treats a day with a planned calendar workout as a training day', () => {
+    const planned = [{ start: '2026-12-15T15:00:00Z', end: '2026-12-15T16:40:00Z', title: 'Pitkä lenkki' }];
+    const t = computeTargets(profile, null, [], 0, planned);
+    expect(t.proteinG).toBe(Math.round(profile.weightKg * 2.0));
+    expect(t.carbsG).toBe(Math.round(profile.weightKg * 9));
+  });
+
   it('never sets fat below 0.8 g/kg', () => {
     expect(computeTargets(profile, null, []).fatG).toBeGreaterThanOrEqual(56);
     expect(computeTargets(profile, null, [workout(120)]).fatG).toBeGreaterThanOrEqual(56);

@@ -45,7 +45,7 @@ export default function TodayScreen() {
     );
   }
 
-  const { targets, eaten, energy, sleep, suggestions, status } = today;
+  const { targets, eaten, energy, sleep, suggestions, status, planned } = today;
   const balance = Math.round(eaten.kcal - targets.kcal);
 
   return (
@@ -88,6 +88,17 @@ export default function TodayScreen() {
         <Bar label="Hiilihydraatit" value={eaten.carbsG} target={targets.carbsG} unit="g" />
         <Bar label="Rasva" value={eaten.fatG} target={targets.fatG} unit="g" />
       </View>
+
+      {planned.length > 0 && (
+        <View style={ui.card}>
+          <Text style={ui.h2}>Tämän päivän treenit (kalenteri)</Text>
+          {planned.map((w) => (
+            <Text key={w.start + w.title} style={ui.text}>
+              {fmtTime(w.start)}–{fmtTime(w.end)} · {w.title}
+            </Text>
+          ))}
+        </View>
+      )}
 
       <View style={ui.card}>
         <Text style={ui.h2}>Uni</Text>

@@ -39,7 +39,7 @@ describe('device registration', () => {
     const env = mkEnv();
     const profile = { weightKg: 72, sport: 'juoksu', usualTrainingTimes: ['17:00'] };
     const res = await call(env, '/api/device', { method: 'POST', device: ID, body: JSON.stringify({ profile }) });
-    expect(await res.json()).toEqual({ polarConnected: false, pushEnabled: false, vapidPublicKey: 'vpub' });
+    expect(await res.json()).toEqual({ polarConnected: false, pushEnabled: false, calendarConnected: false, vapidPublicKey: 'vpub' });
     expect((await getDevice(env.STORE, ID))?.profile).toEqual(profile);
   });
 });
@@ -105,7 +105,7 @@ describe('Polar login', () => {
 describe('GET /api/polar/day', () => {
   it('reports not connected without a Polar link', async () => {
     const res = await call(mkEnv(), '/api/polar/day?date=2026-12-15', { device: ID });
-    expect(await res.json()).toEqual({ connected: false, energy: null, sleep: null, workouts: [] });
+    expect(await res.json()).toEqual({ connected: false, energy: null, sleep: null, workouts: [], planned: [] });
   });
 
   it('rejects a bad date', async () => {
@@ -191,5 +191,71 @@ describe('recoveryPush', () => {
     expect(m.key).toBe('recovery:2026-12-15T17:00:00Z');
     expect(m.body).toContain('~21 g');
     expect(m.body).toContain('~70 g');
+  });
+});
+
+describe('calendar', () => {
+  const URL_OK = 'https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics';
+  const soon = new Date(Date.now() + 2 * 60 * 60_000);
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const ics = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Juoksu\r\nDTSTART:${stamp(soon)}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+
+  it('rejects addresses that are not Google secret iCal links', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    const res = await call(env, '/api/calendar', { method: 'POST', device: ID, body: JSON.stringify({ url: 'https://evil.example/x.ics' }) });
+    expect(res.status).toBe(400);
+  });
+
+  it('saves a working calendar, lists upcoming workouts, and can be removed', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ics)));
+    const res = await call(env, '/api/calendar', { method: 'POST', device: ID, body: JSON.stringify({ url: URL_OK, allEvents: true }) });
+    const body = (await res.json()) as { connected: boolean; upcoming: { title: string }[] };
+    expect(body.connected).toBe(true);
+    expect(body.upcoming.map((w) => w.title)).toEqual(['Juoksu']);
+    expect((await getDevice(env.STORE, ID))?.calendar?.url).toBe(URL_OK);
+    await call(env, '/api/calendar', { method: 'DELETE', device: ID });
+    expect((await getDevice(env.STORE, ID))?.calendar).toBeUndefined();
+  });
+
+  it('does not save a calendar that cannot be fetched', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 404 })));
+    const res = await call(env, '/api/calendar', { method: 'POST', device: ID, body: JSON.stringify({ url: URL_OK }) });
+    expect(res.status).toBe(502);
+    expect((await getDevice(env.STORE, ID))?.calendar).toBeUndefined();
+  });
+
+  it('day data includes planned workouts even without Polar', async () => {
+    const env = mkEnv();
+    const date = new Date(Date.now() + 2 * 60 * 60_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Helsinki' });
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [], calendar: { url: URL_OK, allEvents: true, keywords: [] } });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ics)));
+    const res = await call(env, `/api/polar/day?date=${date}`, { device: ID });
+    const body = (await res.json()) as { connected: boolean; planned: { title: string }[] };
+    expect(body.connected).toBe(false);
+    expect(body.planned.map((w) => w.title)).toEqual(['Juoksu']);
+  });
+});
+
+describe('preWorkoutPushes', () => {
+  it('fires 90 min before a calendar workout with the app-compatible key, once', async () => {
+    const { preWorkoutPushes } = await import('../src/api');
+    const w = { start: '2026-12-15T15:00:00.000Z', end: '2026-12-15T16:00:00.000Z', title: 'Sali' };
+    const at = Date.parse('2026-12-15T13:31:00Z');
+    expect(preWorkoutPushes([w], [], Date.parse('2026-12-15T13:20:00Z'))).toEqual([]);
+    const due = preWorkoutPushes([w], [], at);
+    expect(due.map((p) => p.key)).toEqual(['pre_workout:2026-12-15:17:00']);
+    expect(due[0].title).toBe('Välipala ennen klo 17:00 treeniä');
+    expect(preWorkoutPushes([w], ['pre_workout:2026-12-15:17:00'], at)).toEqual([]);
+  });
+
+  it('dayRange covers a Helsinki day', async () => {
+    const { dayRange } = await import('../src/api');
+    expect(dayRange('2026-12-15').map((t) => new Date(t).toISOString())).toEqual(['2026-12-14T22:00:00.000Z', '2026-12-15T22:00:00.000Z']);
+    expect(new Date(dayRange('2026-07-01')[0]).toISOString()).toBe('2026-06-30T21:00:00.000Z');
   });
 });

@@ -1,6 +1,6 @@
 export const DEFAULT_TZ = 'Europe/Helsinki';
 
-export type LocalParts = { date: string; minutesOfDay: number };
+export type LocalParts = { date: string; minutesOfDay: number; hhmm: string };
 
 /** Local calendar date and minutes since local midnight for an ISO timestamp. */
 export function localParts(iso: string, tz: string = DEFAULT_TZ): LocalParts {
@@ -17,6 +17,7 @@ export function localParts(iso: string, tz: string = DEFAULT_TZ): LocalParts {
   return {
     date: `${get('year')}-${get('month')}-${get('day')}`,
     minutesOfDay: Number(get('hour')) * 60 + Number(get('minute')),
+    hhmm: `${get('hour')}:${get('minute')}`,
   };
 }
 

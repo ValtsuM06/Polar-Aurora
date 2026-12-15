@@ -13,5 +13,6 @@ export function createHealthSource(): HealthSource {
     getDayEnergy: async (d) => (await polarDay(d)).energy,
     getLastNightSleep: async (d) => (await polarDay(d)).sleep,
     getWorkouts: async (d) => (await polarDay(d)).workouts,
+    getPlannedWorkouts: async (d) => (await polarDay(d)).planned ?? [],
   };
 }

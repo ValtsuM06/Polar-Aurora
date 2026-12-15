@@ -17,6 +17,8 @@ import { duePushes, sendPush } from './push';
 import { recoveryPush } from './recovery';
 import { deviceForPolarUser, getDevice, getOrCreateDevice, isDeviceId, Profile, putDevice, ScheduledPush } from './store';
 import type { PushSubscription } from '@block65/webcrypto-web-push';
+import { DEFAULT_KEYWORDS, isCalendarUrl, PlannedWorkout, plannedWorkouts } from './calendar';
+import { Device } from './store';
 
 export interface Env {
   ANTHROPIC_API_KEY: string;
@@ -37,6 +39,64 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MEDIA_TYPES: MediaType[] = ['image/jpeg', 'image/png', 'image/webp'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const RECOVERY_WINDOW_MS = 90 * 60_000;
+const TZ = 'Europe/Helsinki';
+const DAY_MS = 86_400_000;
+/** Pre-workout snack reminder lead time, same as the app's rule. */
+const PRE_WORKOUT_LEAD_MS = 90 * 60_000;
+
+/** Fetches the calendar (cached at Cloudflare's edge for 10 min) and returns workouts in [from, to). */
+export async function loadPlanned(d: Device, from: number, to: number): Promise<PlannedWorkout[]> {
+  if (!d.calendar) return [];
+  const res = await fetch(d.calendar.url, { cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
+  if (!res.ok) throw new Error(`calendar ${res.status}`);
+  return plannedWorkouts(await res.text(), from, to, d.calendar, TZ);
+}
+
+/** Midnight-to-midnight of a Helsinki date, in UTC ms. */
+function dayRange(date: string): [number, number] {
+  const [y, m, dd] = date.split('-').map(Number);
+  const midnightUtc = Date.UTC(y, m - 1, dd);
+  const start = midnightUtc - helsinkiOffset(midnightUtc + 12 * 60 * 60_000);
+  return [start, start + DAY_MS];
+}
+function helsinkiOffset(t: number): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+      .formatToParts(t)
+      .map((x) => [x.type, Number(x.value)]),
+  );
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 60_000) * 60_000;
+}
+/** "YYYY-MM-DD" and "HH:MM" in Helsinki time. */
+function helsinki(t: number): { date: string; hhmm: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(t)
+      .map((x) => [x.type, x.value]),
+  );
+  return { date: `${p.year}-${p.month}-${p.day}`, hhmm: `${p.hour}:${p.minute}` };
+}
+
+/** Pre-workout pushes due now for calendar workouts. Keys match the app's pre_workout suggestions. */
+export { dayRange };
+
+export function preWorkoutPushes(planned: PlannedWorkout[], sent: string[], now: number) {
+  return planned
+    .filter((w) => {
+      const at = Date.parse(w.start) - PRE_WORKOUT_LEAD_MS;
+      return at <= now && at >= now - 30 * 60_000;
+    })
+    .map((w) => {
+      const { date, hhmm } = helsinki(Date.parse(w.start));
+      return {
+        key: `pre_workout:${date}:${hhmm}`,
+        at: new Date(Date.parse(w.start) - PRE_WORKOUT_LEAD_MS).toISOString(),
+        title: `Välipala ennen klo ${hhmm} treeniä`,
+        body: 'Kevyt, hiilaripitoinen: banaani, leipä tai jogurtti ja mysli.',
+      };
+    })
+    .filter((p) => !sent.includes(p.key));
+}
 
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -105,7 +165,43 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     const d = await getOrCreateDevice(env.STORE, id);
     if (body.profile && typeof body.profile.weightKg === 'number') d.profile = body.profile;
     await putDevice(env.STORE, d);
-    return json(200, { polarConnected: !!d.polar, pushEnabled: !!d.push, vapidPublicKey: env.VAPID_PUBLIC_KEY });
+    return json(200, { polarConnected: !!d.polar, pushEnabled: !!d.push, calendarConnected: !!d.calendar, vapidPublicKey: env.VAPID_PUBLIC_KEY });
+  }
+
+  if (path === '/api/calendar') {
+    const id = deviceId(req);
+    if (!isDeviceId(id)) return json(400, { error: 'bad_device' });
+    const d = await getDevice(env.STORE, id);
+    if (!d) return json(404, { error: 'no_device' });
+    const now = Date.now();
+    if (req.method === 'DELETE') {
+      delete d.calendar;
+      await putDevice(env.STORE, d);
+      return json(200, { connected: false });
+    }
+    if (req.method === 'POST') {
+      const body = (await req.json().catch(() => ({}))) as { url?: unknown; allEvents?: unknown; keywords?: unknown };
+      const url = typeof body.url === 'string' ? body.url.trim() : '';
+      if (!isCalendarUrl(url)) return json(400, { error: 'bad_url' });
+      const keywords = Array.isArray(body.keywords)
+        ? body.keywords.filter((k): k is string => typeof k === 'string' && k.trim() !== '').map((k) => k.trim().slice(0, 30)).slice(0, 30)
+        : DEFAULT_KEYWORDS;
+      const candidate: Device = { ...d, calendar: { url, allEvents: body.allEvents === true, keywords } };
+      let upcoming: PlannedWorkout[];
+      try {
+        upcoming = await loadPlanned(candidate, now, now + 7 * DAY_MS);
+      } catch (e) {
+        console.error('calendar test fetch', e);
+        return json(502, { error: 'calendar_unreachable' });
+      }
+      await putDevice(env.STORE, candidate);
+      return json(200, { connected: true, allEvents: candidate.calendar!.allEvents, keywords, upcoming });
+    }
+    if (req.method === 'GET') {
+      if (!d.calendar) return json(200, { connected: false, allEvents: false, keywords: DEFAULT_KEYWORDS, upcoming: [] });
+      const upcoming = await loadPlanned(d, now, now + 7 * DAY_MS).catch(() => null);
+      return json(200, { connected: true, allEvents: d.calendar.allEvents, keywords: d.calendar.keywords, upcoming, error: upcoming ? undefined : 'calendar_unreachable' });
+    }
   }
 
   if (req.method === 'GET' && path === '/polar/login') {
@@ -151,7 +247,9 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
     const date = url.searchParams.get('date') ?? '';
     if (!isDeviceId(id) || !DATE.test(date)) return json(400, { error: 'bad_request' });
     const d = await getDevice(env.STORE, id);
-    if (!d?.polar) return json(200, { connected: false, energy: null, sleep: null, workouts: [] });
+    // A calendar problem must not hide the Polar data.
+    const planned = d ? await loadPlanned(d, ...dayRange(date)).catch((e) => (console.error('calendar', e), [])) : [];
+    if (!d?.polar) return json(200, { connected: false, energy: null, sleep: null, workouts: [], planned });
     const t = d.polar.token;
     try {
       const [activity, nights, recharges, exercises] = await Promise.all([
@@ -161,6 +259,7 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
         listExercises(t),
       ]);
       return json(200, {
+        planned,
         connected: true,
         energy: energyFromActivity(date, activity),
         sleep: sleepForMorning(date, nights, recharges),
@@ -235,7 +334,12 @@ export async function deliverDue(env: Env, origin: string, now = Date.now()): Pr
     for (const k of list.keys) {
       const d = await getDevice(env.STORE, k.name.slice(4));
       if (!d?.push) continue;
-      const due = duePushes(d, now);
+      // Calendar workouts get their snack reminder even if the app hasn't been opened today.
+      const fromCalendar = d.calendar
+        ? preWorkoutPushes(await loadPlanned(d, now, now + 3 * 60 * 60_000).catch(() => []), d.sent, now)
+        : [];
+      const scheduled = duePushes(d, now);
+      const due = [...scheduled, ...fromCalendar.filter((c) => !scheduled.some((s) => s.key === c.key))];
       if (due.length === 0) continue;
       for (const s of due) {
         const status = await sendPush(env, d.push, s, origin);

@@ -4,8 +4,8 @@ import { parseTrainingTimes } from '../data/profileRepo';
 import { PermissionState } from '../health';
 import { ensureHealthPermission, getRepos } from '../state/services';
 import { Button } from '../ui/components';
-import { colors, ui } from '../ui/theme';
-import { DeviceStatus, polarLoginUrl, registerDevice } from '../web/api';
+import { colors, fmtTime, ui } from '../ui/theme';
+import { CalendarStatus, DeviceStatus, getCalendar, polarLoginUrl, registerDevice, removeCalendar, saveCalendar } from '../web/api';
 import { enablePush, isStandalone, PushResult } from '../web/push';
 
 const PUSH_TEXT: Record<PushResult, string> = {
@@ -15,6 +15,110 @@ const PUSH_TEXT: Record<PushResult, string> = {
   not_installed: 'Lisää sovellus ensin Koti-valikkoon: Safari › Jaa › Lisää Koti-valikkoon, ja avaa se sieltä.',
   error: 'Ilmoitusten käyttöönotto epäonnistui. Yritä uudelleen.',
 };
+
+const CAL_ERRORS: Record<string, string> = {
+  bad_url: 'Osoite ei ole Google-kalenterin salainen iCal-osoite. Sen pitää alkaa https://calendar.google.com/calendar/ical/ ja päättyä basic.ics.',
+  calendar_unreachable: 'Kalenteria ei saatu luettua. Tarkista, että kopioit salaisen osoitteen (ei julkista).',
+  server: 'Tallennus epäonnistui. Yritä uudelleen.',
+};
+
+const fmtDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('fi-FI', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'Europe/Helsinki' });
+
+/** Web: Google Calendar (secret iCal address) as the source of planned workouts. */
+function WebCalendarCard() {
+  const [status, setStatus] = useState<CalendarStatus | null>(null);
+  const [url, setUrl] = useState('');
+  const [allEvents, setAllEvents] = useState(true);
+  const [keywords, setKeywords] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getCalendar().then((c) => {
+      setStatus(c);
+      setAllEvents(c.connected ? c.allEvents : true);
+      setKeywords(c.keywords.join(', '));
+    }, () => setStatus(null));
+  }, []);
+
+  const save = async () => {
+    setBusy(true);
+    setMsg('');
+    const kws = keywords.split(',').map((k) => k.trim()).filter(Boolean);
+    const r = await saveCalendar(url, allEvents, kws).catch(() => ({ error: 'server' }));
+    setBusy(false);
+    if ('error' in r && !('connected' in r)) {
+      setMsg(CAL_ERRORS[r.error] ?? CAL_ERRORS.server);
+      return;
+    }
+    setStatus(r as CalendarStatus);
+    setUrl('');
+  };
+
+  const remove = async () => {
+    await removeCalendar();
+    setStatus({ connected: false, allEvents: true, keywords: status?.keywords ?? [], upcoming: [] });
+  };
+
+  return (
+    <View style={ui.card}>
+      <Text style={ui.h2}>Google-kalenteri</Text>
+      {status?.connected ? (
+        <>
+          <Text style={ui.text}>Yhdistetty ✓ {status.allEvents ? '(kaikki tapahtumat ovat treenejä)' : '(treenit tunnistetaan sanoista)'}</Text>
+          <Text style={ui.muted}>Tulevat treenit, 7 päivää:</Text>
+          {status.upcoming === null ? (
+            <Text style={[ui.muted, { color: colors.warn }]}>{CAL_ERRORS.calendar_unreachable}</Text>
+          ) : status.upcoming.length === 0 ? (
+            <Text style={ui.muted}>Ei treenejä seuraavan viikon aikana.</Text>
+          ) : (
+            status.upcoming.map((w) => (
+              <Text key={w.start + w.title} style={ui.text}>
+                {fmtDay(w.start)} {fmtTime(w.start)} · {w.title}
+              </Text>
+            ))
+          )}
+          <Text style={ui.muted}>Välipalamuistutus tulee noin 1,5 h ennen kalenterin treeniä.</Text>
+          <Button secondary title="Poista kalenteriyhteys" onPress={remove} />
+        </>
+      ) : (
+        <>
+          <Text style={ui.muted}>
+            Sovellus lukee tulevat treenit kalenteristasi ja muistuttaa välipalasta oikeaan aikaan. Hae osoite tietokoneella: Google Kalenteri › Asetukset › valitse kalenteri › Integroi kalenteri › Salainen osoite iCal-muodossa. Älä jaa osoitetta muille.
+          </Text>
+          <TextInput
+            style={ui.input}
+            placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={url}
+            onChangeText={setUrl}
+          />
+          <View style={ui.row}>
+            <View style={{ flex: 1 }}>
+              <Button secondary={!allEvents} title="Oma kalenteri" onPress={() => setAllEvents(true)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button secondary={allEvents} title="Etsi sanoilla" onPress={() => setAllEvents(false)} />
+            </View>
+          </View>
+          {allEvents ? (
+            <Text style={ui.muted}>Kaikki tämän kalenterin tapahtumat lasketaan treeneiksi.</Text>
+          ) : (
+            <>
+              <Text style={ui.muted}>Treeneiksi lasketaan tapahtumat, joiden nimessä on jokin näistä sanoista:</Text>
+              <TextInput style={ui.input} value={keywords} onChangeText={setKeywords} autoCapitalize="none" />
+            </>
+          )}
+          {msg !== '' && <Text style={[ui.muted, { color: colors.warn }]}>{msg}</Text>}
+          <Button title={busy ? 'Tarkistetaan…' : 'Yhdistä kalenteri'} onPress={save} disabled={busy || url.trim() === ''} />
+        </>
+      )}
+    </View>
+  );
+}
 
 /** Web: Polar account link and Web Push. Native uses Apple Health / Health Connect instead. */
 function WebPolarCard() {
@@ -100,7 +204,10 @@ export default function SettingsScreen() {
       </View>
 
       {Platform.OS === 'web' ? (
-        <WebPolarCard />
+        <>
+          <WebPolarCard />
+          <WebCalendarCard />
+        </>
       ) : (
       <View style={ui.card}>
         <Text style={ui.h2}>Polar-data</Text>

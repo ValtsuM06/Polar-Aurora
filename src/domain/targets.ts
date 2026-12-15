@@ -1,4 +1,4 @@
-import { DayEnergy, Profile, Workout } from './types';
+import { DayEnergy, PlannedWorkout, Profile, Workout } from './types';
 
 export type Targets = {
   kcal: number;
@@ -21,7 +21,7 @@ const FALLBACK_KCAL_PER_KG = 33;
 /** Rough resting expenditure used to project the rest of the day (≈ 1 kcal/kg/h). */
 const RESTING_KCAL_PER_KG_PER_DAY = 24;
 
-export function trainingMinutes(workouts: Workout[]): number {
+export function trainingMinutes(workouts: { start: string; end: string }[]): number {
   return workouts.reduce((sum, w) => sum + Math.max(0, Date.parse(w.end) - Date.parse(w.start)) / 60_000, 0);
 }
 
@@ -29,9 +29,16 @@ export function trainingMinutes(workouts: Workout[]): number {
  * @param dayFractionLeft share of the local day still ahead (0–1). Polar data is "burned so far",
  * so the rest of the day's resting burn is projected on top; never below the profile estimate.
  */
-export function computeTargets(p: Profile, energy: DayEnergy, workouts: Workout[], dayFractionLeft = 0): Targets {
-  const minutes = trainingMinutes(workouts);
-  const trained = workouts.length > 0;
+export function computeTargets(
+  p: Profile,
+  energy: DayEnergy,
+  workouts: Workout[],
+  dayFractionLeft = 0,
+  /** calendar workouts still ahead today: fuel for them counts too */
+  upcoming: PlannedWorkout[] = [],
+): Targets {
+  const minutes = trainingMinutes(workouts) + trainingMinutes(upcoming);
+  const trained = workouts.length > 0 || upcoming.length > 0;
 
   const proteinG = Math.round(p.weightKg * (trained ? PROTEIN_TRAINING_G_PER_KG : PROTEIN_REST_G_PER_KG));
   const carbsPerKg = !trained

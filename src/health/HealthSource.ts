@@ -1,4 +1,4 @@
-import { DayEnergy, Sleep, Workout } from '../domain/types';
+import { DayEnergy, PlannedWorkout, Sleep, Workout } from '../domain/types';
 
 export type PermissionState = 'granted' | 'denied' | 'unavailable';
 
@@ -10,6 +10,8 @@ export interface HealthSource {
   /** the night that ended on the morning of localDate, or null */
   getLastNightSleep(localDate: string): Promise<Sleep>;
   getWorkouts(localDate: string): Promise<Workout[]>;
+  /** calendar workouts planned for localDate (web: Google Calendar via the Worker) */
+  getPlannedWorkouts?(localDate: string): Promise<PlannedWorkout[]>;
 }
 
 /** Wraps a source so that any read failure (e.g. access denied) degrades to "no data". */
@@ -27,5 +29,6 @@ export function safe(source: HealthSource): HealthSource {
     getDayEnergy: (d) => guard<DayEnergy>(null)(source.getDayEnergy(d)),
     getLastNightSleep: (d) => guard<Sleep>(null)(source.getLastNightSleep(d)),
     getWorkouts: (d) => guard<Workout[]>([])(source.getWorkouts(d)),
+    getPlannedWorkouts: (d) => guard<PlannedWorkout[]>([])(source.getPlannedWorkouts?.(d) ?? Promise.resolve([])),
   };
 }
