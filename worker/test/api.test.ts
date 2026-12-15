@@ -270,3 +270,12 @@ describe('google calendar redirect page', () => {
     expect(html).toContain('location.replace("https://calendar.google.com/calendar/r/settings")');
   });
 });
+
+describe('privacy page', () => {
+  it('is served in Finnish and names the calendar scope', async () => {
+    const { handle } = await import('../src/api');
+    const res = await handle(new Request('https://x.dev/tietosuoja'), {} as never, (async () => ({})) as never);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('calendar.readonly');
+  });
+});

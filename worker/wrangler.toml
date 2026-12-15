@@ -39,4 +39,4 @@ crons = ["*/5 * * * *"]
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/analyze", "/polar/*", "/google/*", "/go/*"]
+run_worker_first = ["/api/*", "/analyze", "/polar/*", "/google/*", "/go/*", "/tietosuoja", "/privacy"]

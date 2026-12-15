@@ -198,6 +198,34 @@ function calendarRedirectPage(target: string): Response {
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/** Privacy policy, linked from the Google sign-in consent screen. */
+function privacyPage(): Response {
+  const html = `<!doctype html><html lang="fi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polar Aurora – tietosuoja</title>
+<style>body{font:16px -apple-system,system-ui,sans-serif;margin:24px auto;max-width:720px;padding:0 16px;line-height:1.55;color:#1b1b1b}h1{font-size:24px}h2{font-size:18px;margin-top:28px}</style>
+</head><body>
+<h1>Polar Aurora – tietosuojaseloste</h1>
+<p>Polar Aurora on henkilökohtainen ravinto- ja palautumissovellus. Se arvioi aterioiden kalorit kuvasta ja vertaa niitä Polar-laitteen kulutustietoihin.</p>
+<h2>Mitä tietoja käsitellään</h2>
+<ul>
+<li><b>Ateriat ja profiili</b> tallentuvat vain omalle laitteellesi (selaimen muistiin).</li>
+<li><b>Ruokakuvat</b> lähetetään analysoitaviksi Anthropicin Claude-tekoälylle. Kuvia ei tallenneta palvelimelle.</li>
+<li><b>Polar-tiedot</b> (aktiivisuus, harjoitukset, uni ja palautuminen) haetaan Polar AccessLinkin kautta, kun yhdistät Polar-tilisi.</li>
+<li><b>Google-kalenteri</b>: sovellus pyytää vain lukuoikeuden (calendar.readonly). Tapahtumien nimiä ja aikoja käytetään treenien tunnistamiseen ja ateriamuistutusten ajoittamiseen. Kalenteriin ei kirjoiteta mitään.</li>
+<li><b>Ilmoitukset</b>: palvelin säilyttää laitteesi ilmoitustilauksen ja ajastetut muistutukset.</li>
+</ul>
+<h2>Säilytys</h2>
+<p>Palvelin tallentaa laitekohtaisen satunnaisen tunnisteen, Polar- ja Google-yhteyksien kirjautumistunnisteet sekä asetuksesi (esim. valitut kalenterit ja treenisanat). Kalenteritapahtumia ei tallenneta pysyvästi.</p>
+<h2>Luovutus</h2>
+<p>Tietoja ei myydä eikä luovuteta kolmansille osapuolille. Ainoat ulkopuoliset palvelut ovat Polar, Google, Anthropic (kuva-analyysi) ja Cloudflare (palvelin).</p>
+<p>Polar Auroran tapa käyttää Googlen API-rajapinnoista saatuja tietoja noudattaa <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> -käytäntöä, mukaan lukien Limited Use -vaatimukset.</p>
+<h2>Poistaminen</h2>
+<p>Voit katkaista Google- tai Polar-yhteyden sovelluksen asetuksista milloin tahansa. Google-yhteyden katkaisu peruu myös sovelluksen käyttöoikeuden. Käyttöoikeuden voi perua myös Google-tilin asetuksista osoitteessa <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+</body></html>`;
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+}
+
 const deviceId = (req: Request) => req.headers.get('x-device-id');
 
 export async function handle(req: Request, env: Env, analyze: Analyzer): Promise<Response> {
@@ -328,6 +356,8 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
       return json(200, { ok: true });
     }
   }
+
+  if (req.method === 'GET' && (path === '/tietosuoja' || path === '/privacy')) return privacyPage();
 
   if (req.method === 'GET' && path === '/go/google-calendar') {
     return calendarRedirectPage(url.searchParams.get('to') === 'settings' ? GOOGLE_CALENDAR_SETTINGS : GOOGLE_CALENDAR_WEB);
