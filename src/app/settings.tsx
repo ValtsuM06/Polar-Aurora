@@ -25,6 +25,20 @@ const CAL_ERRORS: Record<string, string> = {
   not_connected: 'Kirjaudu ensin Googlella.',
 };
 
+/**
+ * Google and Polar sign-in open in Safari's in-app browser on top of the Home Screen app.
+ * When the user taps Done and comes back, reload the status so the new connection shows.
+ */
+function onReturn(reload: () => void): () => void {
+  const handler = () => document.visibilityState === 'visible' && reload();
+  document.addEventListener('visibilitychange', handler);
+  window.addEventListener('focus', handler);
+  return () => {
+    document.removeEventListener('visibilitychange', handler);
+    window.removeEventListener('focus', handler);
+  };
+}
+
 const fmtDay = (iso: string) =>
   new Date(iso).toLocaleDateString('fi-FI', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'Europe/Helsinki' });
 
@@ -46,7 +60,9 @@ function WebCalendarCard() {
     setCalendarId(c.calendarId ?? '');
   };
   useEffect(() => {
-    getCalendar().then(apply, () => setStatus(null));
+    const load = () => getCalendar().then(apply, () => setStatus(null));
+    load();
+    return onReturn(load);
   }, []);
 
   const save = async (choice: { url: string } | { calendarId: string }) => {
@@ -181,7 +197,9 @@ function WebPolarCard() {
   const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [push, setPush] = useState<PushResult | null>(null);
   useEffect(() => {
-    registerDevice().then(setStatus, () => setStatus(null));
+    const load = () => registerDevice().then(setStatus, () => setStatus(null));
+    load();
+    return onReturn(load);
   }, []);
   return (
     <>

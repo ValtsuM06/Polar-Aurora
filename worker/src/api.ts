@@ -275,7 +275,7 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
         '/settings',
       );
     }
-    return page('Google-kalenteri yhdistetty ✓', 'Valitse vielä sovelluksen asetuksista, missä kalenterissa treenisi ovat.', '/settings');
+    return page('Google-kalenteri yhdistetty ✓', 'Palaa sovellukseen (iPhonessa: Valmis tai sulje tämä näkymä) ja valitse asetuksista, missä kalenterissa treenisi ovat.', '/settings');
   }
 
   if (req.method === 'GET' && path === '/polar/login') {
