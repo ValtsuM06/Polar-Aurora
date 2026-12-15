@@ -259,3 +259,14 @@ describe('preWorkoutPushes', () => {
     expect(new Date(dayRange('2026-07-01')[0]).toISOString()).toBe('2026-06-30T21:00:00.000Z');
   });
 });
+
+describe('google calendar redirect page', () => {
+  it('redirects to the web settings by script', async () => {
+    const { handle } = await import('../src/api');
+    const res = await handle(new Request('https://x.dev/go/google-calendar?to=settings'), {} as never, (async () => ({})) as never);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    const html = await res.text();
+    expect(html).toContain('location.replace("https://calendar.google.com/calendar/r/settings")');
+  });
+});

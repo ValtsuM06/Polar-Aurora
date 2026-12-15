@@ -26,10 +26,9 @@ const CAL_ERRORS: Record<string, string> = {
   not_connected: 'Kirjaudu ensin Googlella.',
 };
 
-const GOOGLE_CALENDAR_WEB = 'https://calendar.google.com/calendar/r';
-const GOOGLE_CALENDAR_SETTINGS = 'https://calendar.google.com/calendar/r/settings';
-const openCalendarWeb = () => Linking.openURL(GOOGLE_CALENDAR_WEB);
-const openCalendarSettings = () => Linking.openURL(GOOGLE_CALENDAR_SETTINGS);
+// Goes through the worker's redirect page so an iPhone opens the web version, not the Calendar app.
+const openCalendarWeb = () => Linking.openURL(`${window.location.origin}/go/google-calendar`);
+const openCalendarSettings = () => Linking.openURL(`${window.location.origin}/go/google-calendar?to=settings`);
 
 /**
  * Google and Polar sign-in open in Safari's in-app browser on top of the Home Screen app.

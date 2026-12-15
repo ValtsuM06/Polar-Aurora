@@ -172,6 +172,28 @@ async function analyzeBody(req: Request, analyze: Analyzer): Promise<Response> {
   }
 }
 
+const GOOGLE_CALENDAR_WEB = 'https://calendar.google.com/calendar/r';
+const GOOGLE_CALENDAR_SETTINGS = 'https://calendar.google.com/calendar/r/settings';
+
+/**
+ * iPhone opens a tapped calendar.google.com link in the Google Calendar app when it is installed.
+ * A redirect done by script, not by a tap, stays in Safari, so the web version opens.
+ */
+function calendarRedirectPage(target: string): Response {
+  const t = JSON.stringify(target);
+  const html = `<!doctype html><html lang="fi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Google-kalenteri</title>
+<style>body{font:16px -apple-system,system-ui,sans-serif;margin:24px;line-height:1.5;color:#1b1b1b}a{color:#0b57d0}</style>
+</head><body>
+<p>Avataan Google-kalenterin verkkoversiota…</p>
+<p>Jos puhelin näyttää kalenterin mobiiliversion, jossa ei ole asetuksia, valitse Safarin osoiterivin <b>aA</b> › <b>Pyydä työpöytäsivusto</b>.</p>
+<p>Jos mitään ei tapahdu, paina linkkiä pitkään ja valitse <b>Avaa</b> (ei sovelluksessa): <a href="${target}">${target}</a></p>
+<script>setTimeout(function(){location.replace(${t})},300)</script>
+</body></html>`;
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 const deviceId = (req: Request) => req.headers.get('x-device-id');
 
 export async function handle(req: Request, env: Env, analyze: Analyzer): Promise<Response> {
@@ -294,6 +316,10 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
       await putDevice(env.STORE, d);
       return json(200, { ok: true });
     }
+  }
+
+  if (req.method === 'GET' && path === '/go/google-calendar') {
+    return calendarRedirectPage(url.searchParams.get('to') === 'settings' ? GOOGLE_CALENDAR_SETTINGS : GOOGLE_CALENDAR_WEB);
   }
 
   if (req.method === 'GET' && path === '/google/login') {
