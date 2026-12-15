@@ -37,3 +37,26 @@ export function parseHHMM(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
 }
+
+function localEpoch(iso: string, tz: string): number {
+  const { date, minutesOfDay } = localParts(iso, tz);
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) + minutesOfDay * 60_000;
+}
+
+/** ISO instant of local wall-clock time `minutesOfDay` on `localDate` in `tz` (DST-safe). */
+export function localTimeToIso(localDate: string, minutesOfDay: number, tz: string = DEFAULT_TZ): string {
+  const [y, m, d] = localDate.split('-').map(Number);
+  const wanted = Date.UTC(y, m - 1, d) + minutesOfDay * 60_000;
+  let guess = wanted;
+  for (let i = 0; i < 2; i++) {
+    const offset = localEpoch(new Date(guess).toISOString(), tz) - guess;
+    guess = wanted - offset;
+  }
+  return new Date(guess).toISOString();
+}
+
+export function previousLocalDate(localDate: string): string {
+  const [y, m, d] = localDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
