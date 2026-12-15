@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Image, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, Platform, ScrollView, Text, View } from 'react-native';
 import { previousLocalDate, toLocalDate } from '../domain/time';
 import { Meal, sumMacros } from '../domain/types';
 import { getRepos } from '../state/services';
@@ -28,19 +28,26 @@ export default function HistoryScreen() {
     }, [load]),
   );
 
-  const remove = (m: Meal) =>
+  const remove = (m: Meal) => {
+    const del = async () => {
+      const { meals: repo } = await getRepos();
+      await repo.deleteMeal(m.id);
+      load();
+    };
+    // react-native-web has no Alert dialog.
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Poistetaanko ateria? ${fmtKcal(m.total.kcal)}`)) del();
+      return;
+    }
     Alert.alert('Poistetaanko ateria?', fmtKcal(m.total.kcal), [
       { text: 'Peru', style: 'cancel' },
       {
         text: 'Poista',
         style: 'destructive',
-        onPress: async () => {
-          const { meals: repo } = await getRepos();
-          await repo.deleteMeal(m.id);
-          load();
-        },
+        onPress: del,
       },
     ]);
+  };
 
   const total = sumMacros(meals.map((m) => ({ name: '', grams: 0, macros: m.total, confidence: 'high' as const })));
 

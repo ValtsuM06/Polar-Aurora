@@ -123,6 +123,17 @@ describe('suggest', () => {
     expect(kinds(base({ sleep: sleep(450, 90) }))).not.toContain('sleep_adjust');
   });
 
+  it('adjusts after a long night when Nightly Recharge is compromised (3)', () => {
+    const out = suggest(base({ sleep: { ...sleep(480, 90)!, rechargeStatus: 3 } }));
+    const s = out.find((x) => x.kind === 'sleep_adjust');
+    expect(s?.body).toContain('Heikko palautuminen');
+    expect(s!.body.length).toBeLessThanOrEqual(100);
+  });
+
+  it('does not adjust when Nightly Recharge is OK (4) after a good night', () => {
+    expect(kinds(base({ sleep: { ...sleep(480, 90)!, rechargeStatus: 4 } }))).not.toContain('sleep_adjust');
+  });
+
   it('skips sleep adjustment when no sleep was recorded', () => {
     expect(kinds(base({ sleep: null }))).not.toContain('sleep_adjust');
   });

@@ -7,6 +7,15 @@ import { Bar, Button } from '../ui/components';
 import { colors, fmtKcal, fmtMin, fmtTime, ui } from '../ui/theme';
 import { syncNotifications } from '../notify/sync';
 
+const RECHARGE: Record<number, string> = {
+  1: 'erittäin heikko',
+  2: 'heikko',
+  3: 'vaarantunut',
+  4: 'OK',
+  5: 'hyvä',
+  6: 'erittäin hyvä',
+};
+
 export default function TodayScreen() {
   const [today, setToday] = useState<Today | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,7 +50,14 @@ export default function TodayScreen() {
 
   return (
     <ScrollView style={ui.screen} contentContainerStyle={ui.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.text} />}>
-      {status === 'no_permission' && (
+      {status === 'no_permission' && Platform.OS === 'web' && (
+        <View style={[ui.card, { borderColor: colors.warn }]}>
+          <Text style={ui.text}>Polar-tiliä ei ole yhdistetty</Text>
+          <Text style={ui.muted}>Yhdistä Polar asetuksista, niin sovellus näkee kulutuksen, unen ja treenit.</Text>
+          <Button secondary title="Avaa asetukset" onPress={() => router.push('/settings')} />
+        </View>
+      )}
+      {status === 'no_permission' && Platform.OS !== 'web' && (
         <View style={[ui.card, { borderColor: colors.warn }]}>
           <Text style={ui.text}>Ei pääsyä terveystietoihin</Text>
           <Text style={ui.muted}>
@@ -54,7 +70,7 @@ export default function TodayScreen() {
       )}
       {status === 'no_polar_data' && (
         <View style={[ui.card, { borderColor: colors.warn }]}>
-          <Text style={ui.text}>Ei vielä Polar-dataa tältä päivältä – avaa Polar Flow</Text>
+          <Text style={ui.text}>Ei vielä Polar-dataa tältä päivältä – synkronoi kello Polar Flow’hun</Text>
           <Text style={ui.muted}>Tavoitteet on arvioitu painosi perusteella, kunnes Flow synkronoi kulutuksen.</Text>
         </View>
       )}
@@ -83,6 +99,16 @@ export default function TodayScreen() {
             <Text style={ui.muted}>
               {fmtTime(sleep.start)}–{fmtTime(sleep.end)}, hereillä {Math.round(sleep.awakeMin)} min
             </Text>
+            {(sleep.score !== undefined || sleep.rechargeStatus !== undefined) && (
+              <Text style={ui.muted}>
+                {[
+                  sleep.score !== undefined ? `Unipisteet ${sleep.score}` : null,
+                  sleep.rechargeStatus !== undefined ? `Nightly Recharge: ${RECHARGE[sleep.rechargeStatus] ?? '–'}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            )}
           </>
         ) : (
           <Text style={ui.muted}>Unitietoa ei löytynyt viime yöltä.</Text>

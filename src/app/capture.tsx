@@ -1,7 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { rescaleItem } from '../ai/analyzeFood';
 import { FoodItem, sumMacros } from '../domain/types';
 import { analyze, getRepos } from '../state/services';
@@ -26,8 +26,11 @@ export default function CaptureScreen() {
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
 
+  const web = Platform.OS === 'web';
+
   const takePhoto = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    // Web: the browser's file picker handles camera access itself.
+    const perm = web ? { granted: true } : await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
       setError(ERRORS.camera);
       setPhase('error');
@@ -35,14 +38,15 @@ export default function CaptureScreen() {
     }
     let res: ImagePicker.ImagePickerResult;
     try {
-      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+      // Web: the library picker lets iOS offer both "Take Photo" and "Photo Library".
+      res = await (web ? ImagePicker.launchImageLibraryAsync : ImagePicker.launchCameraAsync)({ mediaTypes: ['images'], quality: 0.8 });
     } catch {
       setError(ERRORS.camera);
       setPhase('error');
       return;
     }
     if (res.canceled) {
-      router.back();
+      if (!web) router.back();
       return;
     }
     const uri = res.assets[0].uri;
@@ -61,10 +65,17 @@ export default function CaptureScreen() {
   };
 
   useEffect(() => {
+    // Safari opens the camera only from a tap, so on the web the user presses a button instead.
+    if (web) return;
     // Opening the camera on mount is the point of this screen; state updates happen after it returns.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     takePhoto();
   }, []);
+
+  const setGrams = (i: number, text: string) => {
+    const g = Number(text.replace(',', '.'));
+    if (g > 0 && g !== items[i].grams) setItems(items.map((x, j) => (j === i ? rescaleItem(x, g) : x)));
+  };
 
   const total = sumMacros(items);
   // Keep the model's relative uncertainty around the edited total; manual-only meals get ±15 %.
@@ -110,6 +121,14 @@ export default function CaptureScreen() {
     <ScrollView style={ui.screen} contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
       {photo && <Image source={{ uri: photo }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 14 }} />}
 
+      {phase === 'camera' && web && (
+        <View style={ui.card}>
+          <Text style={ui.text}>Ota kuva annoksesta tai valitse kuva kuvista.</Text>
+          <Button title="📷 Ota kuva" onPress={takePhoto} />
+          <Button secondary title="Lisää käsin" onPress={() => setPhase('review')} />
+        </View>
+      )}
+
       {phase === 'analyzing' && (
         <View style={[ui.card, { alignItems: 'center' }]}>
           <ActivityIndicator color={colors.accent} />
@@ -146,10 +165,9 @@ export default function CaptureScreen() {
                   style={[ui.input, { width: 80, textAlign: 'right' }]}
                   keyboardType="number-pad"
                   defaultValue={String(it.grams)}
-                  onEndEditing={(e) => {
-                    const g = Number(e.nativeEvent.text);
-                    if (g > 0) setItems(items.map((x, j) => (j === i ? rescaleItem(x, g) : x)));
-                  }}
+                  onEndEditing={(e) => setGrams(i, e.nativeEvent.text)}
+                  // react-native-web has no onEndEditing; its blur event carries the text.
+                  onBlur={web ? (e) => setGrams(i, (e.nativeEvent as unknown as { text?: string }).text ?? '') : undefined}
                 />
               )}
               {it.grams > 0 && <Text style={ui.muted}>g</Text>}
@@ -167,7 +185,7 @@ export default function CaptureScreen() {
             {(['kcal', 'proteinG', 'carbsG', 'fatG'] as const).map((k) => (
               <TextInput
                 key={k}
-                style={[ui.input, { flex: 1 }]}
+                style={[ui.input, { flex: 1, minWidth: 0 }]}
                 placeholder={{ kcal: 'kcal', proteinG: 'P g', carbsG: 'H g', fatG: 'R g' }[k]}
                 placeholderTextColor={colors.muted}
                 keyboardType="decimal-pad"

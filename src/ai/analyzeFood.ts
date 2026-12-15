@@ -5,8 +5,10 @@ export type AnalyzeResult =
   | { ok: false; reason: 'not_food' | 'offline' | 'server' };
 
 export type AnalyzeDeps = {
-  endpoint: string;
-  appToken: string;
+  /** full URL of the analyze endpoint */
+  url: string;
+  /** auth headers (native app token or web device id) */
+  headers: Record<string, string>;
   prepareImage: (uri: string) => Promise<{ base64: string; mediaType: 'image/jpeg' }>;
   fetch: typeof fetch;
   timeoutMs?: number;
@@ -25,9 +27,9 @@ export async function analyzeFoodPhoto(uri: string, deps: AnalyzeDeps): Promise<
   const timer = setTimeout(() => abort.abort(), deps.timeoutMs ?? 45_000);
   let res: Response;
   try {
-    res = await deps.fetch(`${deps.endpoint.replace(/\/$/, '')}/analyze`, {
+    res = await deps.fetch(deps.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-app-token': deps.appToken },
+      headers: { 'content-type': 'application/json', ...deps.headers },
       body: JSON.stringify({ imageBase64: image.base64, mediaType: image.mediaType }),
       signal: abort.signal,
     });

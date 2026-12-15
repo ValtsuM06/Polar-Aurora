@@ -1,17 +1,12 @@
-import { randomUUID } from 'expo-crypto';
+import { Platform } from 'react-native';
 import { analyzeFoodPhoto, AnalyzeResult } from '../ai/analyzeFood';
 import { prepareImage } from '../ai/prepareImage';
-import { getDb } from '../data/db';
-import { createMealRepo, MealRepo } from '../data/mealRepo';
-import { createProfileRepo, ProfileRepo } from '../data/profileRepo';
 import { health, PermissionState } from '../health';
+import { deviceId } from '../web/api';
 import { loadToday, Today } from './loadToday';
+import { getRepos } from './repos';
 
-let repos: Promise<{ meals: MealRepo; profile: ProfileRepo }> | null = null;
-export function getRepos() {
-  repos ??= getDb().then((db) => ({ meals: createMealRepo(db, randomUUID), profile: createProfileRepo(db) }));
-  return repos;
-}
+export { getRepos };
 
 let permission: Promise<PermissionState> | null = null;
 /** Asks once per app start; HealthKit/Health Connect show their own dialog only the first time. */
@@ -35,10 +30,13 @@ export async function loadTodayNow(opts: { background?: boolean } = {}): Promise
 }
 
 export function analyze(uri: string): Promise<AnalyzeResult> {
+  const web = Platform.OS === 'web';
   return analyzeFoodPhoto(uri, {
-    endpoint: process.env.EXPO_PUBLIC_ANALYZE_ENDPOINT ?? '',
-    appToken: process.env.EXPO_PUBLIC_APP_TOKEN ?? '',
+    // Web: same-origin Worker, identified by device id. Native: Worker URL + shared app token.
+    url: web ? '/api/analyze' : `${(process.env.EXPO_PUBLIC_ANALYZE_ENDPOINT ?? '').replace(/\/$/, '')}/analyze`,
+    headers: web ? { 'x-device-id': deviceId() } : { 'x-app-token': process.env.EXPO_PUBLIC_APP_TOKEN ?? '' },
     prepareImage,
-    fetch,
+    // Wrapped: browsers throw "Illegal invocation" when fetch is called as a method of another object.
+    fetch: (input, init) => fetch(input, init),
   });
 }

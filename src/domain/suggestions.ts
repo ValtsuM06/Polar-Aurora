@@ -38,6 +38,8 @@ const DAY_END_MIN = 21 * 60;
 const NO_MEAL_YET_MIN = 10 * 60;
 const SHORT_SLEEP_MIN = 420;
 const LOW_DEEP_SLEEP_MIN = 60;
+/** Nightly Recharge 1–3 = very poor, poor, compromised */
+const POOR_RECHARGE_STATUS = 3;
 const EVENING_MIN = 18 * 60;
 const PROTEIN_SHORTFALL_RATIO = 0.8;
 
@@ -105,7 +107,9 @@ export function suggest(input: SuggestInput): Suggestion[] {
   if (
     sleep &&
     sleep.endLocalDate === local.date &&
-    (sleep.totalMin < SHORT_SLEEP_MIN || sleep.deepMin < LOW_DEEP_SLEEP_MIN)
+    (sleep.totalMin < SHORT_SLEEP_MIN ||
+      sleep.deepMin < LOW_DEEP_SLEEP_MIN ||
+      (sleep.rechargeStatus !== undefined && sleep.rechargeStatus <= POOR_RECHARGE_STATUS))
   ) {
     const h = Math.floor(sleep.totalMin / 60);
     const m = Math.round(sleep.totalMin % 60);
@@ -115,7 +119,10 @@ export function suggest(input: SuggestInput): Suggestion[] {
       at: Date.parse(sleep.end) > Date.parse(nowIso) ? sleep.end : nowIso,
       kind: 'sleep_adjust',
       title: `Uni ${h} h ${m} min, syvää ${sleep.deepMin} min`,
-      body: 'Tasainen energia: proteiinia 3–4 h välein, kofeiini ennen klo 14.',
+      body:
+        sleep.rechargeStatus !== undefined && sleep.rechargeStatus <= POOR_RECHARGE_STATUS
+          ? 'Heikko palautuminen: kevennä treeniä, syö proteiinia 3–4 h välein.'
+          : 'Tasainen energia: proteiinia 3–4 h välein, kofeiini ennen klo 14.',
     });
   }
 

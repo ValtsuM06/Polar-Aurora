@@ -48,3 +48,26 @@ cd worker && npm test
 - Kulutus on "tähän mennessä" -lukema; päivän tavoite on ennuste (mitattu + loppupäivän lepokulutus).
 - Taustapäivitys: käyttöjärjestelmä päättää ajoituksen (vähintään 15 min, iOS:llä usein harvemmin). iPhone ei anna lukea terveystietoja lukittuna.
 - Nightly Recharge ei kulje terveystietojen kautta; se tulee vaiheessa 2 Polar AccessLinkin kautta.
+
+## Verkkosovellus (iPhone ilman App Storea)
+
+Sama sovellus toimii verkkosovelluksena, jonka voi lisätä iPhonen Koti-valikkoon.
+Polar-data tulee Polar AccessLink -rajapinnasta ja ilmoitukset Web Pushina (iOS 16.4+).
+Worker palvelee sekä sovelluksen että rajapinnan samasta osoitteesta.
+
+Käyttöönotto (kerran):
+
+```sh
+npm install
+npx expo export --platform web          # -> dist/
+cd worker
+npm install
+npx wrangler kv namespace create STORE  # liitä id wrangler.toml:iin
+node scripts/vapid.mjs                  # tulostaa avainparin
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
+npx wrangler deploy
+```
+
+Polarin asiakas rekisteröidään osoitteessa admin.polaraccesslink.com, paluuosoite
+`<worker-url>/polar/callback`; salaisuudet `POLAR_CLIENT_ID` ja `POLAR_CLIENT_SECRET`.

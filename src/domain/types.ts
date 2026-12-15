@@ -31,6 +31,12 @@ export type Sleep = {
   remMin: number;
   lightMin: number;
   awakeMin: number;
+  /** Polar sleep score 1–100, when known (AccessLink) */
+  score?: number;
+  /** Polar Nightly Recharge status 1 (very poor) … 6 (very good), when known */
+  rechargeStatus?: number;
+  /** ANS charge -10 … +10, when known */
+  ansCharge?: number;
 } | null;
 
 export type Workout = { start: string; end: string; kcal: number; sport: string };

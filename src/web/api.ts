@@ -1,0 +1,47 @@
+import { DayEnergy, Profile, Sleep, Workout } from '../domain/types';
+
+/** The web app talks to its own Worker (same origin). A random id in localStorage identifies this phone. */
+const ID_KEY = 'device-id';
+
+export function deviceId(): string {
+  let id = localStorage.getItem(ID_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(ID_KEY, id);
+  }
+  return id;
+}
+
+export function api(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(path, {
+    ...init,
+    headers: { 'content-type': 'application/json', 'x-device-id': deviceId(), ...(init.headers ?? {}) },
+  });
+}
+
+export type DeviceStatus = { polarConnected: boolean; pushEnabled: boolean; vapidPublicKey: string };
+
+/** Registers this phone (and its profile) with the Worker. */
+export async function registerDevice(profile?: Profile): Promise<DeviceStatus> {
+  const res = await api('/api/device', { method: 'POST', body: JSON.stringify(profile ? { profile } : {}) });
+  if (!res.ok) throw new Error(`device ${res.status}`);
+  return (await res.json()) as DeviceStatus;
+}
+
+export const polarLoginUrl = () => `/polar/login?device=${deviceId()}`;
+
+export type PolarDay = { connected: boolean; energy: DayEnergy; sleep: Sleep; workouts: Workout[] };
+
+const cache = new Map<string, { at: number; p: Promise<PolarDay> }>();
+/** One request per date per minute: the three health reads share it. */
+export function polarDay(localDate: string, now = Date.now()): Promise<PolarDay> {
+  const hit = cache.get(localDate);
+  if (hit && now - hit.at < 60_000) return hit.p;
+  const p = api(`/api/polar/day?date=${localDate}`).then(async (res) => {
+    if (!res.ok) throw new Error(`polar day ${res.status}`);
+    return (await res.json()) as PolarDay;
+  });
+  p.catch(() => cache.delete(localDate));
+  cache.set(localDate, { at: now, p });
+  return p;
+}

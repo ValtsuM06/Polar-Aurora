@@ -5,8 +5,8 @@ const lohi: FoodItem = { name: 'Lohi', grams: 150, macros: { kcal: 300, proteinG
 const peruna: FoodItem = { name: 'Peruna', grams: 200, macros: { kcal: 150, proteinG: 4, carbsG: 32, fatG: 0 }, confidence: 'low' };
 
 const deps = (fetchImpl: AnalyzeDeps['fetch']): AnalyzeDeps => ({
-  endpoint: 'https://w.example/',
-  appToken: 't',
+  url: 'https://w.example/analyze',
+  headers: { 'x-app-token': 't' },
   prepareImage: async () => ({ base64: 'abc', mediaType: 'image/jpeg' }),
   fetch: fetchImpl,
 });
