@@ -8,7 +8,16 @@ const API = 'https://www.googleapis.com/calendar/v3';
 export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 
 export type GoogleEnv = { GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string };
-export type GoogleLink = CalendarFilter & { refreshToken: string; calendarId: string };
+export type GoogleLink = CalendarFilter & {
+  refreshToken: string;
+  /** first chosen calendar; kept for links saved before several calendars were allowed */
+  calendarId: string;
+  calendarIds?: string[];
+};
+
+export const MAX_CALENDARS = 10;
+export const linkCalendarIds = (link: Pick<GoogleLink, 'calendarId' | 'calendarIds'>): string[] =>
+  link.calendarIds?.length ? link.calendarIds : [link.calendarId];
 
 export class GoogleAuthError extends Error {}
 
@@ -81,6 +90,7 @@ export function eventsToWorkouts(items: GEvent[], f: CalendarFilter): PlannedWor
     .sort((a, b) => a.start.localeCompare(b.start));
 }
 
+/** Workouts from every chosen calendar, merged. A calendar that fails (e.g. no longer shared) is skipped unless all fail. */
 export async function googleWorkouts(token: string, link: GoogleLink, from: number, to: number): Promise<PlannedWorkout[]> {
   const q = new URLSearchParams({
     timeMin: new Date(from).toISOString(),
@@ -89,8 +99,19 @@ export async function googleWorkouts(token: string, link: GoogleLink, from: numb
     orderBy: 'startTime',
     maxResults: '250',
   });
-  const body = await api<{ items?: GEvent[] }>(token, `/calendars/${encodeURIComponent(link.calendarId)}/events?${q}`);
-  return eventsToWorkouts(body.items ?? [], link);
+  const ids = linkCalendarIds(link);
+  const results = await Promise.allSettled(ids.map((id) => api<{ items?: GEvent[] }>(token, `/calendars/${encodeURIComponent(id)}/events?${q}`)));
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  const auth = failed.find((r) => r.reason instanceof GoogleAuthError);
+  if (auth || failed.length === results.length) throw (auth ?? failed[0]).reason;
+  const items = results.flatMap((r) => (r.status === 'fulfilled' ? (r.value.items ?? []) : []));
+  const seen = new Set<string>();
+  return eventsToWorkouts(items, link).filter((w) => {
+    const k = `${w.start}|${w.title.toLowerCase()}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 export async function revoke(token: string): Promise<void> {

@@ -82,6 +82,30 @@ describe('Google sign-in', () => {
     expect((await getDevice(env.STORE, ID))?.google).toMatchObject({ calendarId: 'treenit@group', allEvents: true });
   });
 
+  it('merges workouts from several chosen calendars and skips one that fails', async () => {
+    const env = mkEnv();
+    await putDevice(env.STORE, { id: ID, schedule: [], sent: [], google: { refreshToken: 'rt', calendarId: 'primary', allEvents: true, keywords: [] } });
+    const t1 = new Date(Date.now() + 3600_000).toISOString();
+    const t2 = new Date(Date.now() + 7200_000).toISOString();
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('oauth2.googleapis.com/token')) return Response.json({ access_token: 'at', expires_in: 3600 });
+      if (url.includes('/calendarList'))
+        return Response.json({ items: [{ id: 'me@x', summary: 'Oma', primary: true }, { id: 'seura@group', summary: 'Seura' }, { id: 'gone@group', summary: 'Vanha' }] });
+      if (url.includes('/calendars/me%40x/events')) return Response.json({ items: [{ summary: 'Sali', start: { dateTime: t1 } }] });
+      if (url.includes('/calendars/seura%40group/events'))
+        return Response.json({ items: [{ summary: 'Aamulaji', start: { dateTime: t2 } }, { summary: 'sali', start: { dateTime: t1 } }] });
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', f);
+    expect((await call(env, '/api/calendar', { method: 'POST', body: JSON.stringify({ calendarIds: [] }) })).status).toBe(400);
+    expect((await call(env, '/api/calendar', { method: 'POST', body: JSON.stringify({ calendarIds: ['me@x', 'nope'] }) })).status).toBe(400);
+    const res = await call(env, '/api/calendar', { method: 'POST', body: JSON.stringify({ calendarIds: ['primary', 'seura@group', 'gone@group'], allEvents: true }) });
+    const st = (await res.json()) as { calendarIds: string[]; upcoming: { title: string }[] };
+    expect(st.calendarIds).toEqual(['me@x', 'seura@group', 'gone@group']);
+    expect(st.upcoming.map((w) => w.title)).toEqual(['Sali', 'Aamulaji']); // duplicate dropped, failing calendar skipped
+    expect((await getDevice(env.STORE, ID))?.google).toMatchObject({ calendarId: 'me@x', calendarIds: ['me@x', 'seura@group', 'gone@group'] });
+  });
+
   it('reports google_reauth when the refresh token was revoked', async () => {
     const env = mkEnv();
     await putDevice(env.STORE, { id: ID, schedule: [], sent: [], google: { refreshToken: 'rt', calendarId: 'primary', allEvents: true, keywords: [] } });

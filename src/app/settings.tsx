@@ -21,7 +21,7 @@ const CAL_ERRORS: Record<string, string> = {
   bad_url: 'Osoite ei ole Google-kalenterin salainen iCal-osoite. Sen pitää alkaa https://calendar.google.com/calendar/ical/ ja päättyä basic.ics.',
   calendar_unreachable: 'Kalenteria ei saatu luettua. Tarkista, että kopioit salaisen osoitteen (ei julkista).',
   server: 'Tallennus epäonnistui. Yritä uudelleen.',
-  bad_calendar: 'Valitse kalenteri listasta.',
+  bad_calendar: 'Valitse 1–10 kalenteria listasta.',
   google_reauth: 'Google-yhteys on vanhentunut. Kirjaudu Googlella uudelleen.',
   not_connected: 'Kirjaudu ensin Googlella.',
 };
@@ -51,7 +51,7 @@ const fmtDay = (iso: string) =>
 function WebCalendarCard() {
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [url, setUrl] = useState('');
-  const [calendarId, setCalendarId] = useState('');
+  const [calendarIds, setCalendarIds] = useState<string[]>([]);
   const [allEvents, setAllEvents] = useState(false);
   const [keywords, setKeywords] = useState('');
   const [showIcal, setShowIcal] = useState(false);
@@ -62,7 +62,8 @@ function WebCalendarCard() {
     setStatus(c);
     setAllEvents(c.allEvents);
     setKeywords(c.keywords.join(', '));
-    setCalendarId(c.calendarId ?? '');
+    const primary = c.calendars?.find((x) => x.primary)?.id;
+    setCalendarIds((c.calendarIds ?? (c.calendarId ? [c.calendarId] : [])).map((id) => (id === 'primary' && primary ? primary : id)));
   };
   useEffect(() => {
     const load = () => getCalendar().then(apply, () => setStatus(null));
@@ -70,7 +71,7 @@ function WebCalendarCard() {
     return onReturn(load);
   }, []);
 
-  const save = async (choice: { url: string } | { calendarId: string }) => {
+  const save = async (choice: { url: string } | { calendarIds: string[] }) => {
     setBusy(true);
     setMsg('');
     const kws = keywords.split(',').map((k) => k.trim()).filter(Boolean);
@@ -143,17 +144,24 @@ function WebCalendarCard() {
             <Button title="Kirjaudu Googlella uudelleen" onPress={() => window.location.assign(googleLoginUrl())} />
           ) : (
             <>
-              <Text style={ui.muted}>Missä kalenterissa treenisi ovat?</Text>
-              {(status.calendars ?? []).map((c) => (
-                <Button
-                  key={c.id}
-                  secondary={calendarId !== c.id && !(calendarId === 'primary' && c.primary)}
-                  title={c.primary ? `${c.name} (pääkalenteri)` : c.name}
-                  onPress={() => setCalendarId(c.id)}
-                />
-              ))}
+              <Text style={ui.muted}>Mistä kalentereista treenit haetaan? Voit valita useita, myös sinulle jaettuja.</Text>
+              {(status.calendars ?? []).map((c) => {
+                const on = calendarIds.includes(c.id);
+                return (
+                  <Button
+                    key={c.id}
+                    secondary={!on}
+                    title={`${on ? '✓ ' : ''}${c.primary ? `${c.name} (pääkalenteri)` : c.name}`}
+                    onPress={() => setCalendarIds((ids) => (on ? ids.filter((i) => i !== c.id) : [...ids, c.id]))}
+                  />
+                );
+              })}
               {filter}
-              <Button title={busy ? 'Tallennetaan…' : 'Tallenna valinnat'} onPress={() => save({ calendarId })} disabled={busy} />
+              <Button
+                title={busy ? 'Tallennetaan…' : 'Tallenna valinnat'}
+                onPress={() => (calendarIds.length ? save({ calendarIds }) : setMsg('Valitse vähintään yksi kalenteri.'))}
+                disabled={busy}
+              />
             </>
           )}
           {msg !== '' && <Text style={ui.muted}>{msg}</Text>}

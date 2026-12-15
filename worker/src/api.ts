@@ -23,7 +23,11 @@ import {
   authorizeUrl,
   exchangeGoogleCode,
   GoogleAuthError,
+  GoogleCalendar,
   GoogleEnv,
+  GoogleLink,
+  linkCalendarIds,
+  MAX_CALENDARS,
   googleWorkouts,
   listCalendars,
   refreshAccessToken,
@@ -242,7 +246,7 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
       return json(200, await calendarStatus(env, d));
     }
     if (req.method === 'POST') {
-      const body = (await req.json().catch(() => ({}))) as { url?: unknown; calendarId?: unknown; allEvents?: unknown; keywords?: unknown };
+      const body = (await req.json().catch(() => ({}))) as { url?: unknown; calendarId?: unknown; calendarIds?: unknown; allEvents?: unknown; keywords?: unknown };
       const keywords = Array.isArray(body.keywords)
         ? body.keywords.filter((k): k is string => typeof k === 'string' && k.trim() !== '').map((k) => k.trim().slice(0, 30)).slice(0, 30)
         : DEFAULT_KEYWORDS;
@@ -265,14 +269,21 @@ export async function handle(req: Request, env: Env, analyze: Analyzer): Promise
       }
       // Google: choose which calendar holds the workouts and how to recognise them.
       if (!d.google) return json(400, { error: 'not_connected' });
-      const calendarId = typeof body.calendarId === 'string' ? body.calendarId : d.google.calendarId;
+      const asked = Array.isArray(body.calendarIds)
+        ? body.calendarIds.filter((c): c is string => typeof c === 'string')
+        : typeof body.calendarId === 'string'
+          ? [body.calendarId]
+          : linkCalendarIds(d.google);
+      let calendarIds: string[];
       try {
         const cals = await listCalendars(await googleToken(env, d));
-        if (!cals.some((c) => c.id === calendarId)) return json(400, { error: 'bad_calendar' });
+        const known = (id: string) => cals.find((c) => c.id === id || (id === 'primary' && c.primary))?.id;
+        calendarIds = [...new Set(asked.map(known))].filter((id): id is string => !!id);
+        if (calendarIds.length === 0 || calendarIds.length !== new Set(asked).size || calendarIds.length > MAX_CALENDARS) return json(400, { error: 'bad_calendar' });
       } catch (e) {
         return json(502, { error: e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable' });
       }
-      d.google = { ...d.google, calendarId, allEvents, keywords };
+      d.google = { ...d.google, calendarId: calendarIds[0], calendarIds, allEvents, keywords };
       await putDevice(env.STORE, d);
       return json(200, await calendarStatus(env, d));
     }
@@ -511,6 +522,11 @@ export async function deliverDue(env: Env, origin: string, now = Date.now()): Pr
   return count;
 }
 
+/** Chosen calendar ids as the calendar list names them ('primary' becomes the primary calendar's id). */
+function statusIds(link: GoogleLink, calendars: GoogleCalendar[]): string[] {
+  return linkCalendarIds(link).map((id) => (id === 'primary' ? (calendars.find((c) => c.primary)?.id ?? id) : id));
+}
+
 async function calendarStatus(env: Env, d: Device) {
   const now = Date.now();
   const base = { googleAvailable: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) };
@@ -518,11 +534,11 @@ async function calendarStatus(env: Env, d: Device) {
     try {
       const token = await googleToken(env, d);
       const [calendars, upcoming] = await Promise.all([listCalendars(token), loadPlanned(env, d, now, now + 7 * DAY_MS)]);
-      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars, allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming };
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendarIds: statusIds(d.google, calendars), calendars, allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming };
     } catch (e) {
       console.error('google status', e);
       const error = e instanceof GoogleAuthError ? 'google_reauth' : 'calendar_unreachable';
-      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendars: [], allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming: null, error };
+      return { ...base, connected: true, source: 'google', calendarId: d.google.calendarId, calendarIds: linkCalendarIds(d.google), calendars: [], allEvents: d.google.allEvents, keywords: upgradeKeywords(d.google.keywords), upcoming: null, error };
     }
   }
   if (d.calendar) {

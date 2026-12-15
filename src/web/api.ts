@@ -52,6 +52,8 @@ export type CalendarStatus = {
   source: 'google' | 'ical' | null;
   googleAvailable: boolean;
   calendarId?: string;
+  /** chosen Google calendars; workouts are merged from all of them */
+  calendarIds?: string[];
   calendars?: { id: string; name: string; primary: boolean }[];
   allEvents: boolean;
   keywords: string[];
@@ -67,7 +69,7 @@ export async function getCalendar(): Promise<CalendarStatus> {
 
 /** Saves the calendar only if the Worker can read it; the error tells why not. */
 export async function saveCalendar(
-  choice: { url: string } | { calendarId: string },
+  choice: { url: string } | { calendarIds: string[] },
   allEvents: boolean,
   keywords: string[],
 ): Promise<CalendarStatus | { error: string }> {
