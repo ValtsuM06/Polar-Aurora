@@ -1,4 +1,4 @@
-import { Estimate, FoodItem, sumMacros } from '../domain/types';
+import { Estimate, FoodItem, Macros, sumMacros } from '../domain/types';
 
 export type AnalyzeResult =
   | { ok: true; items: FoodItem[]; total: Estimate }
@@ -59,6 +59,11 @@ export async function analyzeFoodPhoto(uri: string, deps: AnalyzeDeps): Promise<
 }
 
 /** Scales an item's macros when the user corrects its weight on the review screen. */
+/** A food the user typed in: nutrition is given per 100 g, as on packages, and scaled to the grams eaten. */
+export function manualItem(name: string, grams: number, per100g: Macros): FoodItem {
+  return rescaleItem({ name, grams: 100, macros: per100g, confidence: 'high' }, grams);
+}
+
 export function rescaleItem(item: FoodItem, grams: number): FoodItem {
   const f = item.grams > 0 ? grams / item.grams : 0;
   const r = (n: number) => Math.round(n * f * 10) / 10;

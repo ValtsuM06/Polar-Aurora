@@ -74,3 +74,11 @@ describe('rescaleItem', () => {
     expect(rescaleItem(lohi, 75).macros).toEqual({ kcal: 150, proteinG: 15, carbsG: 0, fatG: 10 });
   });
 });
+
+describe('manualItem', () => {
+  it('scales per-100 g values to the grams eaten', () => {
+    const { manualItem } = require('../analyzeFood') as typeof import('../analyzeFood');
+    const it150 = manualItem('Kaurapuuro', 250, { kcal: 70, proteinG: 2.5, carbsG: 12, fatG: 1.4 });
+    expect(it150).toEqual({ name: 'Kaurapuuro', grams: 250, confidence: 'high', macros: { kcal: 175, proteinG: 6.3, carbsG: 30, fatG: 3.5 } });
+  });
+});

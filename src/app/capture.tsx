@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, ScrollView, Text, TextInput, View } from 'react-native';
-import { rescaleItem } from '../ai/analyzeFood';
+import { manualItem, rescaleItem } from '../ai/analyzeFood';
 import { localParts, mealTime } from '../domain/time';
 import { FoodItem, sumMacros } from '../domain/types';
 import { analyze, getRepos } from '../state/services';
@@ -28,7 +28,7 @@ export default function CaptureScreen() {
   const [eatenTime, setEatenTime] = useState(() => localParts(new Date().toISOString()).hhmm);
   const [yesterday, setYesterday] = useState(false);
   const [timeError, setTimeError] = useState('');
-  const [manual, setManual] = useState({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
+  const [manual, setManual] = useState({ name: '', grams: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
 
   const web = Platform.OS === 'web';
 
@@ -88,17 +88,10 @@ export default function CaptureScreen() {
 
   const addManual = () => {
     const n = (s: string) => Number(s.replace(',', '.')) || 0;
-    if (!manual.name || !manual.kcal) return;
-    setItems([
-      ...items,
-      {
-        name: manual.name,
-        grams: 0,
-        macros: { kcal: n(manual.kcal), proteinG: n(manual.proteinG), carbsG: n(manual.carbsG), fatG: n(manual.fatG) },
-        confidence: 'high',
-      },
-    ]);
-    setManual({ name: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
+    if (!manual.name || !manual.kcal || !(n(manual.grams) > 0)) return;
+    const per100g = { kcal: n(manual.kcal), proteinG: n(manual.proteinG), carbsG: n(manual.carbsG), fatG: n(manual.fatG) };
+    setItems([...items, manualItem(manual.name, Math.round(n(manual.grams)), per100g)]);
+    setManual({ name: '', grams: '', kcal: '', proteinG: '', carbsG: '', fatG: '' });
     setPhase('review');
   };
 
@@ -196,7 +189,25 @@ export default function CaptureScreen() {
       {(phase === 'review' || phase === 'error') && (
         <View style={ui.card}>
           <Text style={ui.h2}>Lisää käsin</Text>
-          <TextInput style={ui.input} placeholder="Ruoka" placeholderTextColor={colors.muted} value={manual.name} onChangeText={(name) => setManual({ ...manual, name })} />
+          <View style={ui.row}>
+            <TextInput
+              style={[ui.input, { flex: 3, minWidth: 0 }]}
+              placeholder="Ruoka"
+              placeholderTextColor={colors.muted}
+              value={manual.name}
+              onChangeText={(name) => setManual({ ...manual, name })}
+            />
+            <TextInput
+              style={[ui.input, { flex: 1, minWidth: 0 }]}
+              placeholder="g"
+              placeholderTextColor={colors.muted}
+              keyboardType="decimal-pad"
+              value={manual.grams}
+              onChangeText={(grams) => setManual({ ...manual, grams })}
+              accessibilityLabel="Grammat"
+            />
+          </View>
+          <Text style={ui.muted}>Ravintosisältö per 100 g, kuten pakkauksessa:</Text>
           <View style={ui.row}>
             {(['kcal', 'proteinG', 'carbsG', 'fatG'] as const).map((k) => (
               <TextInput
@@ -210,7 +221,7 @@ export default function CaptureScreen() {
               />
             ))}
           </View>
-          <Button secondary title="Lisää" onPress={addManual} disabled={!manual.name || !manual.kcal} />
+          <Button secondary title="Lisää" onPress={addManual} disabled={!manual.name || !manual.kcal || !manual.grams} />
         </View>
       )}
 
