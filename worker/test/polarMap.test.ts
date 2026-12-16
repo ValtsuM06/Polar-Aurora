@@ -71,3 +71,28 @@ describe('polar mapping', () => {
     expect(w).toHaveLength(1);
   });
 });
+
+describe('exercise details', () => {
+  it('maps heart rate, zones, cardio load and energy sources', async () => {
+    const { exerciseToWorkout } = await import('../src/polarMap');
+    const w = exerciseToWorkout({
+      id: 'x', start_time: '2026-12-15T17:00:00', start_time_utc_offset: 120, duration: 'PT1H', calories: 640, sport: 'RUNNING',
+      heart_rate: { average: 151.4, maximum: 182 },
+      heart_rate_zones: [
+        { index: 1, 'in-zone': 'PT5M' }, { index: 2, 'in-zone': 'PT20M' }, { index: 3, 'in-zone': 'PT15M' },
+        { index: 4, 'in-zone': 'PT14M' }, { index: 5, 'in-zone': 'PT6M' },
+      ],
+      training_load_pro: { 'cardio-load': 98.6, 'cardio-load-interpretation': 'HIGH' },
+      carbohydrate_percentage: 62, fat_percentage: 38,
+    });
+    expect(w).toMatchObject({ avgHr: 151, maxHr: 182, zoneMin: [5, 20, 15, 14, 6], kind: 'hard', cardioLoad: 99, cardioLoadLevel: 'HIGH', carbPct: 62, fatPct: 38 });
+  });
+
+  it('classifies cardio by zone time', async () => {
+    const { cardioKind } = await import('../src/polarMap');
+    expect(cardioKind([10, 40, 5, 0, 0])).toBe('basic');
+    expect(cardioKind([5, 20, 20, 5, 0])).toBe('tempo');
+    expect(cardioKind([5, 10, 10, 10, 5])).toBe('hard');
+    expect(cardioKind([1, 1, 0, 0, 0])).toBeUndefined();
+  });
+});

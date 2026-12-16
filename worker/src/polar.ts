@@ -40,10 +40,11 @@ export const getActivity = (token: string, date: string) => get<PolarActivity>(t
 export const listSleep = async (token: string) => (await get<{ nights: PolarNight[] }>(token, '/users/sleep'))?.nights ?? [];
 export const listRecharge = async (token: string) =>
   (await get<{ recharges: PolarRecharge[] }>(token, '/users/nightly-recharge'))?.recharges ?? [];
-export const listExercises = async (token: string) => (await get<PolarExercise[]>(token, '/exercises')) ?? [];
+export const listExercises = async (token: string) => (await get<PolarExercise[]>(token, '/exercises?zones=true')) ?? [];
 export const getExerciseByUrl = async (token: string, url: string): Promise<PolarExercise | null> => {
   if (!url.startsWith(`${API}/`)) return null;
-  return get<PolarExercise>(token, url.slice(API.length));
+  const path = url.slice(API.length);
+  return get<PolarExercise>(token, `${path}${path.includes('?') ? '&' : '?'}zones=true`);
 };
 
 /** Creates the client's single webhook. Returns the signing secret (only available now). */

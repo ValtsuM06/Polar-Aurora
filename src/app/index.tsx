@@ -5,6 +5,7 @@ import { Today } from '../state/loadToday';
 import { loadTodayNow } from '../state/services';
 import { Bar, Button } from '../ui/components';
 import { MonthCalendar } from '../ui/MonthCalendar';
+import { WorkoutCard } from '../ui/WorkoutCard';
 import { colors, fmtKcal, fmtMin, fmtTime, ui } from '../ui/theme';
 import { syncNotifications } from '../notify/sync';
 
@@ -46,7 +47,7 @@ export default function TodayScreen() {
     );
   }
 
-  const { targets, eaten, energy, sleep, suggestions, status, planned } = today;
+  const { targets, eaten, energy, sleep, suggestions, status, planned, workouts } = today;
   const balance = Math.round(eaten.kcal - targets.kcal);
 
   return (
@@ -91,6 +92,8 @@ export default function TodayScreen() {
         <Bar label="Hiilihydraatit" value={eaten.carbsG} target={targets.carbsG} unit="g" />
         <Bar label="Rasva" value={eaten.fatG} target={targets.fatG} unit="g" />
       </View>
+
+      <WorkoutCard workouts={workouts} />
 
       {planned.length > 0 && (
         <View style={ui.card}>

@@ -39,7 +39,26 @@ export type Sleep = {
   ansCharge?: number;
 } | null;
 
-export type Workout = { start: string; end: string; kcal: number; sport: string };
+export type CardioKind = 'basic' | 'tempo' | 'hard';
+
+/** A finished workout from Polar. Detail fields are missing when the watch did not record them. */
+export type Workout = {
+  start: string;
+  end: string;
+  kcal: number;
+  sport: string;
+  avgHr?: number;
+  maxHr?: number;
+  /** minutes in heart-rate zones 1–5 */
+  zoneMin?: number[];
+  kind?: CardioKind;
+  cardioLoad?: number;
+  /** Polar's wording, e.g. VERY_LOW … VERY_HIGH */
+  cardioLoadLevel?: string;
+  /** share of the energy from carbohydrate / fat, % */
+  carbPct?: number;
+  fatPct?: number;
+};
 
 /** A workout planned in the user's calendar (not yet done). */
 export type PlannedWorkout = { start: string; end: string; title: string };
